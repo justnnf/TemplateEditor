@@ -643,7 +643,6 @@ internal static class CommonFunctions
 		return string.IsNullOrWhiteSpace(details) ? text : (details + "\n" + text);
 	}
 
-#if TEMPLATE_PLACEMENT_TEST
 	internal static async Task<PlacementTestResult> TestPlacementAsync(DisplayTemplate template, Func<GeometryType, Geometry> testSketch)
 	{
 		bool created = false;
@@ -685,7 +684,6 @@ internal static class CommonFunctions
 			return new PlacementTestResult(template.Name, created ? "Partially placed" : "Failed", stage + ": " + exception.Message);
 		}
 	}
-#endif
 
 	private static async Task<PlacementBuildResult> BuildPlacementOperationAsync(string templateName, Geometry sketchGeometry, bool isSimpleTemplate, PlacementOptions options, double rotationDegrees, MapPoint splitPointOverride = null, LineTerminalSelection lineTerminals = null, Func<GeometryType, Geometry> testSketch = null)
 	{

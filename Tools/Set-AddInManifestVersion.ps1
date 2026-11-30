@@ -3,9 +3,7 @@ param(
     [string]$PackagePath,
 
     [Parameter(Mandatory = $true)]
-    [string]$Version,
-
-    [switch]$IncludePlacementTestOptions
+    [string]$Version
 )
 
 Add-Type -AssemblyName System.IO.Compression
@@ -27,25 +25,6 @@ try {
     }
 
     $manifest.ArcGIS.AddInInfo.version = $Version
-    if ($IncludePlacementTestOptions) {
-        $root = $manifest.DocumentElement
-        $sheets = $root.SelectSingleNode("*[local-name()='propertySheets']")
-        if ($null -eq $sheets) {
-            $sheets = $manifest.CreateElement('propertySheets', $root.NamespaceURI)
-            [void]$root.AppendChild($sheets)
-        }
-        if ($null -eq $sheets.SelectSingleNode(".//*[@id='TemplateEditor_PlacementTestOptions']")) {
-            $fragment = $manifest.CreateDocumentFragment()
-            $fragment.InnerXml = @"
-<updateSheet xmlns="$($root.NamespaceURI)" refID="esri_core_optionsPropertySheet">
-  <insertPage id="TemplateEditor_PlacementTestOptions" caption="Template Editor" className="TemplateEditor.PlacementTestOptionsPage" group="Application">
-    <content className="TemplateEditor.PlacementTestOptionsView" />
-  </insertPage>
-</updateSheet>
-"@
-            [void]$sheets.AppendChild($fragment)
-        }
-    }
     $entry.Delete()
 
     $updatedEntry = $archive.CreateEntry('Config.daml')

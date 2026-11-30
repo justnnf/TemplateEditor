@@ -1,4 +1,3 @@
-#if TEMPLATE_PLACEMENT_TEST
 using System.IO;
 using System.Threading.Tasks;
 using System.Windows.Controls;
@@ -51,4 +50,3 @@ public partial class PlacementTestOptionsView : UserControl
 		InitializeComponent();
 	}
 }
-#endif

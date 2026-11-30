@@ -1,4 +1,3 @@
-#if TEMPLATE_PLACEMENT_TEST
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -174,4 +173,3 @@ public partial class PlacementTestView : UserControl
 		}
 	}
 }
-#endif

@@ -96,4 +96,11 @@
       </dockPanes>
     </insertModule>
   </modules>
+  <propertySheets>
+    <updateSheet refID="esri_core_optionsPropertySheet">
+      <insertPage id="TemplateEditor_PlacementTestOptions" caption="Template Editor" className="TemplateEditor.PlacementTestOptionsPage" group="Application">
+        <content className="TemplateEditor.PlacementTestOptionsView" />
+      </insertPage>
+    </updateSheet>
+  </propertySheets>
 </ArcGIS>

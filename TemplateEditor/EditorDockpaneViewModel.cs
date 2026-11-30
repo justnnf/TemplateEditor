@@ -1013,7 +1013,6 @@ internal class EditorDockpaneViewModel : DockPane
 		}
 	}
 
-#if TEMPLATE_PLACEMENT_TEST
 	internal static IReadOnlyList<DisplayTemplate> GetPlacementTestTemplates()
 	{
 		if (FrameworkApplication.DockPaneManager.Find("TemplateEditor_EditorDockpaneV2") is EditorDockpaneViewModel pane)
@@ -1022,7 +1021,6 @@ internal class EditorDockpaneViewModel : DockPane
 		}
 		return Array.Empty<DisplayTemplate>();
 	}
-#endif
 
 	private IEnumerable<DisplayTemplate> ApplySort(IEnumerable<DisplayTemplate> templates)
 	{

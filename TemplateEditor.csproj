@@ -30,15 +30,7 @@
     <ReleaseDirectory>$(MSBuildProjectDirectory)\Release\</ReleaseDirectory>
   </PropertyGroup>
 
-  <PropertyGroup Condition="'$(EnableTemplatePlacementTest)' == 'true'">
-    <DefineConstants>$(DefineConstants);TEMPLATE_PLACEMENT_TEST</DefineConstants>
-    <PlacementTestManifestArgument>-IncludePlacementTestOptions</PlacementTestManifestArgument>
-    <OutputPath>bin\PlacementTest\$(Configuration)\</OutputPath>
-    <IntermediateOutputPath>obj\$(Configuration)\PlacementTest\</IntermediateOutputPath>
-  </PropertyGroup>
-
   <ItemGroup>
-    <Page Remove="TemplateEditor\PlacementTestView.xaml;TemplateEditor\PlacementTestOptionsView.xaml" Condition="'$(EnableTemplatePlacementTest)' != 'true'" />
     <None Remove="Config.daml" />
 	<Compile Remove="TemplateEditor.Tests\**\*.cs" />
     <Content Remove="TemplateEditor\AllowedAssociationRules.json" />
@@ -114,7 +106,7 @@
   </Target>
 
   <Target Name="StampAddInPackageVersion" AfterTargets="PackageArcGISContents" Condition="'$(_ArcGISExtension)' != '' And Exists('$(_ArcGISPackageFile)')">
-    <Exec Command="powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\Tools\Set-AddInManifestVersion.ps1&quot; -PackagePath &quot;$(_ArcGISPackageFile)&quot; -Version &quot;$(AddInVersion)&quot; $(PlacementTestManifestArgument)" />
+    <Exec Command="powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\Tools\Set-AddInManifestVersion.ps1&quot; -PackagePath &quot;$(_ArcGISPackageFile)&quot; -Version &quot;$(AddInVersion)&quot;" />
   </Target>
 
   <!-- Resolve the GUID from DAML and replace the exact package ArcGIS Pro
@@ -142,11 +134,11 @@
   <Target Name="AutoDeployArcGISAddIn"
           AfterTargets="PublishArcGISAddIn"
           DependsOnTargets="InstallArcGISAddInPackage"
-          Condition="'$(Configuration)' == 'Debug' And '$(AutoDeployArcGISAddIn)' == 'true' And '$(EnableTemplatePlacementTest)' != 'true'" />
+          Condition="'$(Configuration)' == 'Debug' And '$(AutoDeployArcGISAddIn)' == 'true'" />
 
   <!-- Every normal build also keeps a versioned release copy. AddInVersion above
        is the single version value used by the assembly, manifest, and filename. -->
-  <Target Name="PublishArcGISAddIn" AfterTargets="StampAddInPackageVersion" Condition="'$(EnableTemplatePlacementTest)' != 'true' And '$(_ArcGISExtension)' != '' And Exists('$(_ArcGISPackageFile)')">
+  <Target Name="PublishArcGISAddIn" AfterTargets="StampAddInPackageVersion" Condition="'$(_ArcGISExtension)' != '' And Exists('$(_ArcGISPackageFile)')">
     <PropertyGroup>
       <ReleaseAddInFileName>$(AssemblyName).ArcPro.$(ArcGISProReleaseVersion).v.$(AddInVersion)$(_ArcGISExtension)</ReleaseAddInFileName>
     </PropertyGroup>
