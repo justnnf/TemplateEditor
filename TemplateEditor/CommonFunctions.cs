@@ -32,6 +32,8 @@ internal static class CommonFunctions
 	{
 		public EditOperation Operation { get; set; }
 
+		public Action UpdateSelection { get; set; }
+
 		public List<PlacedFeatureContext> CreatedFeatures { get; set; }
 
 		public List<FeatureInfo> FeatureInfos { get; set; }
@@ -300,7 +302,7 @@ internal static class CommonFunctions
 			}
 			PlacementBuildResult placement = await BuildPlacementOperationAsync(templateName, sketchGeometry, isSimpleTemplate, PlacementOptions.Full, rotationDegrees, splitPointOverride, lineTerminals);
 			EditorDockpaneViewModel.SetPlacementStatus("Creating " + selectedTemplate.DisplayName + ": adding features, rows, and configured attributes...");
-			string errorMessage = await ExecutePlacementOperationAsync(placement.Operation);
+			string errorMessage = await ExecutePlacementOperationAsync(placement.Operation, placement.UpdateSelection);
 			if (errorMessage == null)
 			{
 				await PopulateFeatureInfoDetailsAsync(placement.FeatureInfos);
@@ -538,9 +540,10 @@ internal static class CommonFunctions
 		};
 		List<PlacedFeatureContext> createdFeatures = new List<PlacedFeatureContext>();
 		Geometry featureGeometry = CreateGeometryForSingleGroupPart(childTemplateRef, sketchGeometry, rotationDegrees);
+		Action updateSelection = null;
 		if (IsStructureJunctionObjectTemplate(template))
 		{
-			await CreateSJOAttachmentsForPoles(template, featureGeometry, operation, PlacementOptions.Full);
+			updateSelection = await CreateSJOAttachmentsForPoles(template, featureGeometry, operation, PlacementOptions.Full);
 		}
 		else if (!IsFeatureLayerTemplate(template))
 		{
@@ -550,7 +553,7 @@ internal static class CommonFunctions
 		{
 			TryTrackPlacedFeature(createdFeatures, template, featureGeometry, await CreateFeatureOrRowFromSimpleTemplate(template, featureGeometry, operation, includeDefaultAttributes: true, rotationDegrees, childTemplate.ParentTemplateName, childTemplate.FeatureId, lineTerminals), IsPlacementEnhancementCandidate(childTemplateRef), splitPointOverride);
 		}
-		string errorMessage = await ExecutePlacementOperationAsync(operation);
+		string errorMessage = await ExecutePlacementOperationAsync(operation, updateSelection);
 		if (errorMessage != null)
 		{
 			EditorDockpaneViewModel.SetPlacementStatus("Template part placement failed. See message for details.");
@@ -640,24 +643,69 @@ internal static class CommonFunctions
 		return string.IsNullOrWhiteSpace(details) ? text : (details + "\n" + text);
 	}
 
-	private static async Task<PlacementBuildResult> BuildPlacementOperationAsync(string templateName, Geometry sketchGeometry, bool isSimpleTemplate, PlacementOptions options, double rotationDegrees, MapPoint splitPointOverride = null, LineTerminalSelection lineTerminals = null)
+#if TEMPLATE_PLACEMENT_TEST
+	internal static async Task<PlacementTestResult> TestPlacementAsync(DisplayTemplate template, Func<GeometryType, Geometry> testSketch)
+	{
+		bool created = false;
+		string stage = "Target version";
+		try
+		{
+			string blocked = await GetDefaultVersionPlacementBlockMessageAsync(template);
+			if (blocked != null)
+				return new PlacementTestResult(template.Name, "Failed", stage + ": " + blocked);
+
+			stage = "Generate sketch";
+			bool isSimple = GetLoadedTemplateConfigOrThrow().SimpleTemplates.Any(item =>
+				string.Equals(item.Name, template.Name, StringComparison.OrdinalIgnoreCase));
+			var type = isSimple ? await GetTemplateGeometryTypeAsync(template) : GeometryTypeHelper.PointGeometryType;
+			var sketch = testSketch(type);
+			stage = "Build edits";
+			var placement = await BuildPlacementOperationAsync(template.Name, sketch, isSimple,
+				PlacementOptions.Full, 0, testSketch: testSketch);
+			stage = "Create features and rows";
+			string error = await ExecutePlacementOperationAsync(placement.Operation);
+			if (!placement.Operation.IsSucceeded)
+				return new PlacementTestResult(template.Name, "Failed", stage + ": " + CleanErrorMessage(error));
+
+			created = true;
+			stage = "Configured associations";
+			if (placement.ApplyConfiguredAssociations && placement.ConfiguredAssociations.Count > 0)
+			{
+				await PopulateFeatureInfoDetailsAsync(placement.FeatureInfos);
+				var result = new ConfiguredAssociationResult { AttemptedCount = placement.ConfiguredAssociations.Count };
+				await ExecuteConfiguredAssociationsWithDiagnosticsAsync(placement, result, showDialog: false);
+				if (result.HasFailures)
+					return new PlacementTestResult(template.Name, "Partially placed", stage + ": " + string.Join("\n", result.Failures));
+			}
+			return new PlacementTestResult(template.Name, "Placed", "");
+		}
+		catch (Exception exception)
+		{
+			LogService.LogException($"Placement test failed for '{template.Name}' during {stage}.", exception);
+			return new PlacementTestResult(template.Name, created ? "Partially placed" : "Failed", stage + ": " + exception.Message);
+		}
+	}
+#endif
+
+	private static async Task<PlacementBuildResult> BuildPlacementOperationAsync(string templateName, Geometry sketchGeometry, bool isSimpleTemplate, PlacementOptions options, double rotationDegrees, MapPoint splitPointOverride = null, LineTerminalSelection lineTerminals = null, Func<GeometryType, Geometry> testSketch = null)
 	{
 		// Build first, execute later. The returned feature info tokens are resolved
 		// after execution and then used to create utility-network associations.
 		TemplateConfig templates = GetLoadedTemplateConfigOrThrow();
 		EditOperation operation = new EditOperation
 		{
-			Name = options.OperationName,
+			Name = testSketch != null ? "Test placement: " + templateName : options.OperationName,
 			ProgressMessage = "Placing template features...",
-			ShowProgressor = true,
-			SelectNewFeatures = true
+			ShowProgressor = testSketch == null,
+			SelectNewFeatures = testSketch == null
 		};
 		List<PlacedFeatureContext> createdFeatures = new List<PlacedFeatureContext>();
 		List<FeatureInfo> featureInfos = new List<FeatureInfo>();
 		List<AssociationObject> configuredAssociations = new List<AssociationObject>();
+		Action updateSelection = null;
 		if (!isSimpleTemplate)
 		{
-			await BuildGroupPlacementOperationAsync(templateName, sketchGeometry, operation, createdFeatures, featureInfos, configuredAssociations, options, rotationDegrees, splitPointOverride, lineTerminals);
+			await BuildGroupPlacementOperationAsync(templateName, sketchGeometry, operation, createdFeatures, featureInfos, configuredAssociations, options, rotationDegrees, splitPointOverride, lineTerminals, testSketch);
 		}
 		else
 		{
@@ -666,9 +714,13 @@ internal static class CommonFunctions
 			{
 				throw new InvalidOperationException("Simple template '" + templateName + "' was not found.");
 			}
-			if (IsStructureJunctionObjectTemplate(template))
+			if (testSketch != null && !IsFeatureLayerTemplate(template))
 			{
-				await CreateSJOAttachmentsForPoles(template, sketchGeometry, operation, options);
+				await CreateFeatureOrRowFromSimpleTemplate(template, sketchGeometry, operation, options.IncludeDefaultAttributes);
+			}
+			else if (IsStructureJunctionObjectTemplate(template))
+			{
+				updateSelection = await CreateSJOAttachmentsForPoles(template, sketchGeometry, operation, options);
 			}
 			else if (!IsFeatureLayerTemplate(template))
 			{
@@ -682,6 +734,7 @@ internal static class CommonFunctions
 		return new PlacementBuildResult
 		{
 			Operation = operation,
+			UpdateSelection = updateSelection,
 			CreatedFeatures = createdFeatures,
 			FeatureInfos = featureInfos,
 			ConfiguredAssociations = configuredAssociations,
@@ -689,7 +742,7 @@ internal static class CommonFunctions
 		};
 	}
 
-	private static async Task BuildGroupPlacementOperationAsync(string templateName, Geometry sketchGeometry, EditOperation operation, List<PlacedFeatureContext> createdFeatures, List<FeatureInfo> featureTokens, List<AssociationObject> configuredAssociations, PlacementOptions options, double rotationDegrees, MapPoint splitPointOverride, LineTerminalSelection lineTerminals)
+	private static async Task BuildGroupPlacementOperationAsync(string templateName, Geometry sketchGeometry, EditOperation operation, List<PlacedFeatureContext> createdFeatures, List<FeatureInfo> featureTokens, List<AssociationObject> configuredAssociations, PlacementOptions options, double rotationDegrees, MapPoint splitPointOverride, LineTerminalSelection lineTerminals, Func<GeometryType, Geometry> testSketch)
 	{
 		TemplateConfig templates = GetLoadedTemplateConfigOrThrow();
 		GroupTemplate groupTemplate = templates.GroupTemplates.FirstOrDefault((GroupTemplate n) => string.Equals(n.Name, templateName, StringComparison.OrdinalIgnoreCase));
@@ -706,8 +759,19 @@ internal static class CommonFunctions
 			{
 				throw new InvalidOperationException($"Group template '{groupTemplate.Name}' references missing simple template '{simpleTemplateRef.Name}'.");
 			}
-			Geometry featureGeometry = CreateGeometryForTemplate(simpleTemplateRef, sketchGeometry, rotationDegrees);
-			RowToken token = await CreateFeatureOrRowFromSimpleTemplate(template, featureGeometry, operation, options.IncludeDefaultAttributes, rotationDegrees, groupTemplate.Name, simpleTemplateRef.FeatureId, simpleTemplateRef.FeatureId == 1 && ReferenceEquals(featureGeometry, sketchGeometry) ? lineTerminals : null);
+			Geometry featureGeometry;
+			RowToken token;
+			try
+			{
+				featureGeometry = testSketch != null && !HasConfiguredPlacementGeometry(simpleTemplateRef)
+					? testSketch(await GetSimpleTemplateGeometryTypeAsync(template))
+					: CreateGeometryForTemplate(simpleTemplateRef, sketchGeometry, rotationDegrees);
+				token = await CreateFeatureOrRowFromSimpleTemplate(template, featureGeometry, operation, options.IncludeDefaultAttributes, rotationDegrees, groupTemplate.Name, simpleTemplateRef.FeatureId, simpleTemplateRef.FeatureId == 1 && ReferenceEquals(featureGeometry, sketchGeometry) ? lineTerminals : null);
+			}
+			catch (Exception exception) when (testSketch != null)
+			{
+				throw new InvalidOperationException($"Part {simpleTemplateRef.FeatureId} ({template.Name}): {exception.Message}", exception);
+			}
 			TryTrackPlacedFeature(createdFeatures, template, featureGeometry, token, IsPlacementEnhancementCandidate(simpleTemplateRef), splitPointOverride);
 			featureTokens.Add(new FeatureInfo
 			{
@@ -724,9 +788,23 @@ internal static class CommonFunctions
 		}
 	}
 
-	private static async Task<string> ExecutePlacementOperationAsync(EditOperation operation)
+	private static Task<string> ExecutePlacementOperationAsync(EditOperation operation, Action updateSelection = null)
 	{
-		return (await QueuedTask.Run<bool>((Func<bool>)(() => operation.Execute()), TaskCreationOptions.None) && operation.IsSucceeded) ? null : operation.ErrorMessage;
+		return QueuedTask.Run(() =>
+		{
+			if (!operation.Execute() || !operation.IsSucceeded)
+				return CleanErrorMessage(operation.ErrorMessage);
+
+			try
+			{
+				updateSelection?.Invoke();
+			}
+			catch (Exception exception)
+			{
+				LogService.LogException("The SJO attachment was created, but selection could not be updated.", exception);
+			}
+			return null;
+		});
 	}
 
 	private static async Task FinalizePlacementAsync(List<PlacedFeatureContext> createdFeatures, bool applyPostPlacementEnhancements, IReadOnlyList<ExistingAssociationPair> configuredAssociationPairs = null)
@@ -887,7 +965,7 @@ internal static class CommonFunctions
 		}
 	}
 
-	private static async Task ExecuteConfiguredAssociationsWithDiagnosticsAsync(PlacementBuildResult placement, ConfiguredAssociationResult result)
+	private static async Task ExecuteConfiguredAssociationsWithDiagnosticsAsync(PlacementBuildResult placement, ConfiguredAssociationResult result, bool showDialog = true)
 	{
 		// Debug mode runs associations one at a time so diagnostics can name the
 		// exact from/to FeatureId pair ArcGIS rejected.
@@ -908,7 +986,7 @@ internal static class CommonFunctions
 				result.Failures.Add(failure);
 				continue;
 			}
-			string errorMessage = await ExecuteSingleConfiguredAssociationAsync(association, fromInfo, toInfo);
+			string errorMessage = await ExecuteSingleConfiguredAssociationAsync(association, fromInfo, toInfo, showDialog);
 			if (errorMessage != null)
 			{
 				result.Failures.Add(FormatAssociationLabel(association, fromInfo, toInfo) + ": " + CleanErrorMessage(errorMessage));
@@ -922,7 +1000,7 @@ internal static class CommonFunctions
 			pair = null;
 			failure = null;
 		}
-		if (result.Failures.Count > 0)
+		if (showDialog && result.Failures.Count > 0)
 		{
 			string displayedFailures = string.Join("\n", result.Failures.Take(8));
 			string additionalFailureText = ((result.Failures.Count > 8) ? $"\n\n{result.Failures.Count - 8} more association failure(s) were not shown." : string.Empty);
@@ -930,7 +1008,7 @@ internal static class CommonFunctions
 		}
 	}
 
-	private static async Task<string> ExecuteSingleConfiguredAssociationAsync(AssociationObject association, FeatureInfo fromInfo, FeatureInfo toInfo)
+	private static async Task<string> ExecuteSingleConfiguredAssociationAsync(AssociationObject association, FeatureInfo fromInfo, FeatureInfo toInfo, bool showProgress)
 	{
 		return await QueuedTask.Run<string>((Func<string>)delegate
 		{
@@ -943,10 +1021,10 @@ internal static class CommonFunctions
 			{
 				Name = "Create template association",
 				ProgressMessage = "Creating template association...",
-				ShowProgressor = true
+				ShowProgressor = showProgress
 			};
 			val2.Create(val);
-			return (val2.Execute() && val2.IsSucceeded) ? null : val2.ErrorMessage;
+			return (val2.Execute() && val2.IsSucceeded) ? null : CleanErrorMessage(val2.ErrorMessage);
 		}, TaskCreationOptions.None);
 	}
 
@@ -1261,41 +1339,62 @@ internal static class CommonFunctions
 		}, TaskCreationOptions.None);
 	}
 
-	private static async Task CreateSJOAttachmentsForPoles(SimpleTemplate template, Geometry sketchGeometry, EditOperation operation, PlacementOptions options)
+	private static async Task<Action> CreateSJOAttachmentsForPoles(SimpleTemplate template, Geometry sketchGeometry, EditOperation operation, PlacementOptions options)
 	{
 		if (options.IncludeConfiguredAssociations)
 		{
-			List<(FeatureLayer Layer, long ObjectID, string Label, string OwningGroup)> polesToProcess = await GetSelectedPoleCandidatesForSjoAsync();
-			if (polesToProcess.Count > 0)
+			var view = MapView.Active;
+			var poles = await GetSelectedPoleCandidatesForSjoAsync();
+			if (poles.Count > 0)
 			{
-				MessageBoxResult result = DialogService.Show($"The SJO can be created as attachments for {polesToProcess.Count} selected Pole(s).", "Template Editor", new DialogButtonChoice("Create Attachments", MessageBoxResult.Yes, isPrimary: true), new DialogButtonChoice("Create SJO Only", MessageBoxResult.No, isPrimary: false, isCancel: true));
-				if (result == MessageBoxResult.Yes)
+				const string title = "Attach SJO to Selected Poles";
+				const string attachLabel = "Create Attachments";
+				const string standaloneLabel = "Create SJO Only";
+				string message = $"Create an SJO and attach it to each selected pole? ({poles.Count} selected)";
+				bool? attach = PlacementMapPrompt.UseMap && view != null
+					? await PlacementMapPrompt.ChooseActionAsync(view, title, message, attachLabel, standaloneLabel)
+					: DialogService.Show(message, title,
+						new DialogButtonChoice(attachLabel, MessageBoxResult.Yes, isPrimary: true),
+						new DialogButtonChoice(standaloneLabel, MessageBoxResult.No, isPrimary: false, isCancel: true)) == MessageBoxResult.Yes;
+				if (attach == null || !ReferenceEquals(view, MapView.Active))
+					throw new OperationCanceledException();
+
+				if (attach == true)
 				{
-					foreach (var item in polesToProcess)
+					var member = GetMapMemberForTemplate(template) as IDisplayTable;
+					var tokens = new List<RowToken>(poles.Count);
+					foreach (var pole in poles)
 					{
-						FeatureLayer layer = item.Layer;
-						long objectId = item.ObjectID;
-						RowHandle poleHandle = new RowHandle((MapMember)layer, objectId);
-						RowHandle sjoHandle = new RowHandle(await CreateFeatureOrRowFromSimpleTemplate(template, sketchGeometry, operation, options.IncludeDefaultAttributes));
-						AssociationDescription assocDesc = new AssociationDescription((AssociationType)3, poleHandle, sjoHandle);
-						operation.Create(assocDesc);
+						var token = await CreateFeatureOrRowFromSimpleTemplate(template, sketchGeometry, operation, options.IncludeDefaultAttributes);
+						operation.Create(new AssociationDescription((AssociationType)3, new RowHandle(pole.Layer, pole.ObjectID), new RowHandle(token)));
+						tokens.Add(token);
 					}
-				}
-				else
-				{
-					await CreateFeatureOrRowFromSimpleTemplate(template, sketchGeometry, operation, options.IncludeDefaultAttributes);
+
+					operation.SelectNewFeatures = false;
+					return () =>
+					{
+						foreach (var layer in poles.GroupBy(pole => pole.Layer))
+						{
+							using var selectedPoles = layer.Key.Select(
+								new QueryFilter { ObjectIDs = layer.Select(pole => pole.ObjectID).ToArray() }, SelectionCombinationMethod.Add);
+						}
+
+						var objectIds = tokens.Select(token => token.ObjectID).OfType<long>().ToArray();
+						if (member != null && objectIds.Length > 0)
+						{
+							using var selectedRows = member.Select(new QueryFilter { ObjectIDs = objectIds }, SelectionCombinationMethod.Add);
+						}
+					};
 				}
 			}
 			else
 			{
 				DialogService.Show($"No selected Pole features were found for SJO structural attachment.\n\nTemplate: {template?.Name}\nGroupLayer: {template?.GroupLayer}\nSubtypeLayer: {template?.SubtypeLayer}\n\nThe SJO will be created without an attachment.", "Template Editor");
-				await CreateFeatureOrRowFromSimpleTemplate(template, sketchGeometry, operation, options.IncludeDefaultAttributes);
 			}
 		}
-		else
-		{
-			await CreateFeatureOrRowFromSimpleTemplate(template, sketchGeometry, operation, options.IncludeDefaultAttributes);
-		}
+
+		await CreateFeatureOrRowFromSimpleTemplate(template, sketchGeometry, operation, options.IncludeDefaultAttributes);
+		return null;
 	}
 
 	private static async Task<List<(FeatureLayer Layer, long ObjectID, string Label, string OwningGroup)>> GetSelectedPoleCandidatesForSjoAsync()

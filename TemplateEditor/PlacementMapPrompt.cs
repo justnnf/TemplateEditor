@@ -20,6 +20,19 @@ internal static class PlacementMapPrompt
     public static Task<bool> ConfirmAsync(MapView map, string title, string message, string confirmLabel, string cancelLabel)
         => ShowAsync(map, title, finish => Form(message, null, confirmLabel, cancelLabel, finish));
 
+    public static async Task<bool?> ChooseActionAsync(MapView map, string title, string message, string confirmLabel, string alternativeLabel)
+    {
+        bool confirm = false;
+        bool chosen = await ShowAsync(map, title, finish =>
+            Form(message, null, confirmLabel, alternativeLabel, result =>
+            {
+                confirm = result;
+                finish(true);
+            }));
+
+        return chosen ? confirm : null;
+    }
+
     public static async Task<int?> ChooseAsync(MapView map, string title, string message,
         System.Collections.Generic.IReadOnlyList<string> labels, Action<int> selectionChanged = null)
     {

@@ -1013,6 +1013,17 @@ internal class EditorDockpaneViewModel : DockPane
 		}
 	}
 
+#if TEMPLATE_PLACEMENT_TEST
+	internal static IReadOnlyList<DisplayTemplate> GetPlacementTestTemplates()
+	{
+		if (FrameworkApplication.DockPaneManager.Find("TemplateEditor_EditorDockpaneV2") is EditorDockpaneViewModel pane)
+		{
+			return pane.ApplySort(pane._allTemplates ?? new List<DisplayTemplate>()).ToList();
+		}
+		return Array.Empty<DisplayTemplate>();
+	}
+#endif
+
 	private IEnumerable<DisplayTemplate> ApplySort(IEnumerable<DisplayTemplate> templates)
 	{
 		Func<DisplayTemplate, string> keySelector = _sortField switch

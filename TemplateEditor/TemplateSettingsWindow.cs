@@ -371,6 +371,10 @@ internal sealed class TemplateSettingsWindow : ArcGIS.Desktop.Framework.Controls
 		tabs.Items.Add(new TabItem { Header = "Attribute Overrides", Content = BuildAttributeOverridesTab() });
 		tabs.Items.Add(new TabItem { Header = "Interface", Content = BuildInterfaceTab() });
 		tabs.Items.Add(new TabItem { Header = "Find Asset", Content = BuildFindAssetTab() });
+#if TEMPLATE_PLACEMENT_TEST
+		if (PlacementTestOptionsPage.IsPlacementTestEnabled)
+			tabs.Items.Add(new TabItem { Header = "Placement Test", Content = new PlacementTestView() });
+#endif
 		tabs.SelectedIndex = 0;
 		return tabs;
 	}

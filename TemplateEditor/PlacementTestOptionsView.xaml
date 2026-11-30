@@ -1,0 +1,9 @@
+<UserControl x:Class="TemplateEditor.PlacementTestOptionsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <StackPanel Margin="12" TextElement.Foreground="{DynamicResource Esri_TextControlBrush}">
+        <CheckBox Content="_Enable Placement Test" IsChecked="{Binding EnablePlacementTest, Mode=TwoWay}" />
+        <TextBlock Margin="20,6,0,0" TextWrapping="Wrap"
+                   Text="Shows the Placement Test tab in Template Settings. Use it with a development map." />
+    </StackPanel>
+</UserControl>
