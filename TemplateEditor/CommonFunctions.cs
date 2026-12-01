@@ -314,7 +314,8 @@ internal static class CommonFunctions
 				}
 				EditorDockpaneViewModel.SetPlacementStatus("Finishing " + selectedTemplate.DisplayName + ": checking split and containment options...");
 				await FinalizePlacementAsync(placement.CreatedFeatures, applyPostPlacementEnhancements: true, associationResult.CreatedPairs);
-				EditorDockpaneViewModel.PostPlacementSummary(BuildPlacementSummary(placement, associationResult), AppendPlacementWarnings(BuildPlacementSummaryDetails(associationResult)), associationResult.HasFailures || PlacementAttributeOverrideService.HasPlacementWarnings());
+				bool hasWarnings = associationResult.HasFailures || PlacementAttributeOverrideService.HasPlacementWarnings();
+				EditorDockpaneViewModel.PostPlacementSummary(BuildPlacementSummary(selectedTemplate.DisplayName, placement, associationResult), AppendPlacementWarnings(BuildPlacementSummaryDetails(associationResult)), hasWarnings);
 				return true;
 			}
 			EditorDockpaneViewModel.SetPlacementStatus("Placement failed. Choose a fallback option or cancel.");
@@ -562,7 +563,8 @@ internal static class CommonFunctions
 		}
 		EditorDockpaneViewModel.SetPlacementStatus("Finishing " + childTemplate.DisplayName + ": checking split and containment options...");
 		await FinalizePlacementAsync(createdFeatures, applyPostPlacementEnhancements: true);
-		EditorDockpaneViewModel.PostPlacementSummary("Created template part '" + childTemplate.DisplayName + "'.", AppendPlacementWarnings(null), PlacementAttributeOverrideService.HasPlacementWarnings());
+		bool hasWarnings = PlacementAttributeOverrideService.HasPlacementWarnings();
+		EditorDockpaneViewModel.PostPlacementSummary($"Placed {childTemplate.ParentTemplateName} part {childTemplate.DisplayName}.", AppendPlacementWarnings(null), hasWarnings);
 		return true;
 	}
 
@@ -579,7 +581,7 @@ internal static class CommonFunctions
 			{
 				await PopulateFeatureInfoDetailsAsync(placementWithoutAssociations.FeatureInfos);
 				await FinalizePlacementAsync(placementWithoutAssociations.CreatedFeatures, applyPostPlacementEnhancements: false);
-				EditorDockpaneViewModel.PostPlacementSummary(BuildPlacementSummary(placementWithoutAssociations), AppendPlacementWarnings("Template was placed without configured associations."), warning: true);
+				EditorDockpaneViewModel.PostPlacementSummary(BuildPlacementSummary(templateName, placementWithoutAssociations), AppendPlacementWarnings("Placed without configured associations."), warning: true);
 				return true;
 			}
 			originalErrorMessage = associationFallbackError;
@@ -593,7 +595,7 @@ internal static class CommonFunctions
 			{
 				await PopulateFeatureInfoDetailsAsync(minimalPlacement.FeatureInfos);
 				await FinalizePlacementAsync(minimalPlacement.CreatedFeatures, applyPostPlacementEnhancements: false);
-				EditorDockpaneViewModel.PostPlacementSummary(BuildPlacementSummary(minimalPlacement), AppendPlacementWarnings("Template was placed with only subtype/required attributes and without configured associations."), warning: true);
+				EditorDockpaneViewModel.PostPlacementSummary(BuildPlacementSummary(templateName, minimalPlacement), AppendPlacementWarnings("Used only subtype and required attributes; no configured associations."), warning: true);
 				return true;
 			}
 			originalErrorMessage = minimalError;
@@ -603,25 +605,22 @@ internal static class CommonFunctions
 		return false;
 	}
 
-	private static string BuildPlacementSummary(PlacementBuildResult placement, ConfiguredAssociationResult associationResult = null)
+	private static string BuildPlacementSummary(string templateName, PlacementBuildResult placement, ConfiguredAssociationResult associationResult = null)
 	{
-		int valueOrDefault = (placement?.CreatedFeatures?.Count).GetValueOrDefault();
-		int valueOrDefault2 = (placement?.FeatureInfos?.Count).GetValueOrDefault();
-		int num = associationResult?.CreatedCount ?? (placement?.ConfiguredAssociations?.Count).GetValueOrDefault();
-		List<string> list = new List<string>();
-		if (valueOrDefault > 0)
-		{
-			list.Add($"{valueOrDefault} feature(s)");
-		}
-		if (valueOrDefault2 > valueOrDefault)
-		{
-			list.Add($"{valueOrDefault2 - valueOrDefault} non-spatial row(s)");
-		}
-		if (num > 0 && placement.ApplyConfiguredAssociations)
-		{
-			list.Add($"{num} configured association(s)");
-		}
-		return (list.Count == 0) ? "Placement completed." : ("Created " + string.Join(", ", list) + ".");
+		int featureCount = placement?.FeatureInfos?.Count(info => info.IsSpatialFeature) ?? 0;
+		int rowCount = placement?.FeatureInfos?.Count(info => !info.IsSpatialFeature) ?? 0;
+		if (placement?.FeatureInfos?.Count == 0)
+			featureCount = placement.CreatedFeatures?.Count ?? 0;
+		int associationCount = associationResult?.CreatedCount ?? 0;
+		List<string> created = new List<string>();
+		if (featureCount > 0)
+			created.Add($"{featureCount} {(featureCount == 1 ? "feature" : "features")}");
+		if (rowCount > 0)
+			created.Add($"{rowCount} non-spatial {(rowCount == 1 ? "row" : "rows")}");
+		if (associationCount > 0 && placement?.ApplyConfiguredAssociations == true)
+			created.Add($"{associationCount} configured {(associationCount == 1 ? "association" : "associations")}");
+		string heading = $"Placed {templateName}.";
+		return created.Count == 0 ? heading : heading + "\nCreated " + string.Join(", ", created) + ".";
 	}
 
 	private static string BuildPlacementSummaryDetails(ConfiguredAssociationResult associationResult)
