@@ -791,14 +791,17 @@ public class EditorDockpaneView : UserControl
 		frameworkElementFactory.SetValue(DockPanel.LastChildFillProperty, true);
 		FrameworkElementFactory frameworkElementFactory2 = new FrameworkElementFactory(typeof(Button));
 		frameworkElementFactory2.SetValue(FrameworkElement.MinWidthProperty, 0.0);
+		frameworkElementFactory2.SetValue(FrameworkElement.MinHeightProperty, 0.0);
 		frameworkElementFactory2.SetValue(FrameworkElement.WidthProperty, sidebar ? 18.0 : 16.0);
-		frameworkElementFactory2.SetValue(FrameworkElement.HeightProperty, sidebar ? 18.0 : 22.0);
+		frameworkElementFactory2.SetValue(FrameworkElement.HeightProperty, 20.0);
 		frameworkElementFactory2.SetValue(FrameworkElement.VerticalAlignmentProperty, sidebar ? VerticalAlignment.Top : VerticalAlignment.Center);
-		frameworkElementFactory2.SetValue(FrameworkElement.MarginProperty, sidebar ? new Thickness(0, 2, 2, 0) : new Thickness(0, 0, 2, 0));
+		frameworkElementFactory2.SetValue(FrameworkElement.MarginProperty, new Thickness(0, 0, 2, 0));
 		frameworkElementFactory2.SetValue(Control.PaddingProperty, new Thickness(0.0));
-		frameworkElementFactory2.SetValue(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Right);
+		frameworkElementFactory2.SetValue(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Center);
 		frameworkElementFactory2.SetValue(Control.VerticalContentAlignmentProperty, VerticalAlignment.Center);
 		frameworkElementFactory2.SetValue(FrameworkElement.StyleProperty, CreateGroupToggleButtonStyle());
+		frameworkElementFactory2.SetBinding(ContentControl.ContentProperty, new Binding());
+		frameworkElementFactory2.SetValue(ContentControl.ContentTemplateProperty, CreateGroupToggleIconTemplate());
 		frameworkElementFactory2.SetValue(FrameworkElement.TagProperty, "GroupToggle");
 		frameworkElementFactory2.AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler(OnGroupToggleButtonClick));
 		frameworkElementFactory2.SetBinding(UIElement.VisibilityProperty, new Binding("CanToggleGroup")
@@ -890,16 +893,33 @@ public class EditorDockpaneView : UserControl
 	{
 		var nativeStyle = Application.Current?.TryFindResource("Esri_ButtonBorderless") as Style;
 		var style = new Style(typeof(Button), nativeStyle);
-		style.Setters.Add(new Setter(ContentControl.ContentProperty, "▸"));
+		style.Setters.Add(new Setter(Control.ForegroundProperty, new DynamicResourceExtension("Esri_TextControlBrush")));
 		style.Setters.Add(new Setter(AutomationProperties.NameProperty, "Expand group"));
 		style.Setters.Add(new Setter(FrameworkElement.ToolTipProperty, "Expand group"));
 
 		var expanded = new DataTrigger { Binding = new Binding("IsExpanded"), Value = true };
-		expanded.Setters.Add(new Setter(ContentControl.ContentProperty, "▾"));
 		expanded.Setters.Add(new Setter(AutomationProperties.NameProperty, "Collapse group"));
 		expanded.Setters.Add(new Setter(FrameworkElement.ToolTipProperty, "Collapse group"));
 		style.Triggers.Add(expanded);
 		return style;
+	}
+
+	private static DataTemplate CreateGroupToggleIconTemplate()
+	{
+		var iconStyle = new Style(typeof(System.Windows.Shapes.Path));
+		iconStyle.Setters.Add(new Setter(System.Windows.Shapes.Path.DataProperty, Geometry.Parse("M 0,0 L 7,4 0,8 Z")));
+		var expanded = new DataTrigger { Binding = new Binding("IsExpanded"), Value = true };
+		expanded.Setters.Add(new Setter(System.Windows.Shapes.Path.DataProperty, Geometry.Parse("M 0,0 L 8,0 4,7 Z")));
+		iconStyle.Triggers.Add(expanded);
+		var icon = new FrameworkElementFactory(typeof(System.Windows.Shapes.Path));
+		icon.SetValue(FrameworkElement.WidthProperty, 8.0);
+		icon.SetValue(FrameworkElement.HeightProperty, 8.0);
+		icon.SetValue(FrameworkElement.StyleProperty, iconStyle);
+		icon.SetBinding(System.Windows.Shapes.Shape.FillProperty, new Binding("Foreground")
+		{
+			RelativeSource = new RelativeSource(RelativeSourceMode.FindAncestor, typeof(Button), 1)
+		});
+		return new DataTemplate { VisualTree = icon };
 	}
 
 	private static FrameworkElementFactory CreateHighlightedTextFactory(string bindingPath)
