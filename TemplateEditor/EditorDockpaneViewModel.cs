@@ -24,7 +24,7 @@ internal class EditorDockpaneViewModel : DockPane
 
 	private DisplayTemplate _selectedTemplate;
 
-	private string _searchText;
+	private string _searchText = string.Empty;
 
 	private bool _showGroupTemplates;
 
@@ -737,7 +737,7 @@ internal class EditorDockpaneViewModel : DockPane
 			enumerable = enumerable.Where((DisplayTemplate template) => MatchesSearchTerms(template, searchTerms));
 		}
 		List<DisplayTemplate> list = (_showRecentTemplates ? enumerable.ToList() : ApplySort(enumerable).ToList());
-		Templates = (ShouldShowExpandedGroupRows() ? ExpandGroupRows(list).ToList() : list);
+		Templates = (ShouldShowExpandedGroupRows() ? ExpandGroupRows(list, searchTerms).ToList() : list);
 		DisplayTemplate selectedTemplate = _selectedTemplate;
 		if (selectedTemplate != null && selectedTemplate.IsGroupChild && !Templates.Any((DisplayTemplate template) => string.Equals(template.UniqueKey, _selectedTemplate.UniqueKey, StringComparison.OrdinalIgnoreCase)))
 		{
@@ -748,7 +748,7 @@ internal class EditorDockpaneViewModel : DockPane
 			SetPlacementStatusCore(ReadyPlacementStatus);
 			ToolReactivationService.ActivateSelectTool();
 		}
-		TemplateCount = $"{Templates.Count:N0} templates";
+		TemplateCount = $"{list.Count:N0} templates";
 		NotifyPropertyChanged<List<DisplayTemplate>>((Expression<Func<List<DisplayTemplate>>>)(() => Templates));
 		NotifyPropertyChanged<string>((Expression<Func<string>>)(() => TemplateCount));
 		NotifyPropertyChanged<bool>((Expression<Func<bool>>)(() => HasTemplates));
@@ -970,17 +970,22 @@ internal class EditorDockpaneViewModel : DockPane
 		}
 	}
 
-	private IEnumerable<DisplayTemplate> ExpandGroupRows(IEnumerable<DisplayTemplate> templates)
+	private IEnumerable<DisplayTemplate> ExpandGroupRows(IEnumerable<DisplayTemplate> templates, IReadOnlyList<string> searchTerms)
 	{
 		foreach (DisplayTemplate template in templates)
 		{
+			bool showMatchingChildren = searchTerms.Count > 0 && !template.IsExpanded &&
+				!ContainsSearchTerms(string.Join(" ", template.Name, template.TemplateType, template.Description), searchTerms);
+			template.ShowsMatchingChildren = showMatchingChildren;
 			yield return template;
-			if (!template.IsExpanded || template.ChildTemplates == null)
+			if ((!template.IsExpanded && !showMatchingChildren) || template.ChildTemplates == null)
 			{
 				continue;
 			}
 			foreach (DisplayTemplateChild childTemplate in template.ChildTemplates)
 			{
+				if (!template.IsExpanded && !MatchesChildSearchTerms(template, childTemplate, searchTerms))
+					continue;
 				yield return new DisplayTemplate
 				{
 					Name = childTemplate.Name,
@@ -1049,10 +1054,20 @@ internal class EditorDockpaneViewModel : DockPane
 
 	private static bool MatchesSearchTerms(DisplayTemplate template, IReadOnlyList<string> searchTerms)
 	{
-		IEnumerable<string> second = template.ChildTemplates?.Select((DisplayTemplateChild childTemplate) => string.Join(" ", childTemplate.Name, childTemplate.TemplateType, childTemplate.Description, childTemplate.SketchType)) ?? Enumerable.Empty<string>();
-		string searchableText = string.Join(" ", new string[3] { template.Name, template.TemplateType, template.Description }.Concat(second));
-		return searchTerms.All((string term) => searchableText.IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0);
+		string parentText = string.Join(" ", template.Name, template.TemplateType, template.Description);
+		return ContainsSearchTerms(parentText, searchTerms) ||
+			(template.ChildTemplates?.Any(child => MatchesChildSearchTerms(template, child, searchTerms)) ?? false);
 	}
+
+	private static bool MatchesChildSearchTerms(DisplayTemplate parent, DisplayTemplateChild child, IReadOnlyList<string> searchTerms)
+	{
+		string text = string.Join(" ", parent.Name, parent.TemplateType, parent.Description,
+			child.Name, child.TemplateType, child.Description, child.SketchType);
+		return ContainsSearchTerms(text, searchTerms);
+	}
+
+	private static bool ContainsSearchTerms(string text, IReadOnlyList<string> searchTerms)
+		=> searchTerms.All(term => text.IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0);
 
 	internal static void Show()
 	{

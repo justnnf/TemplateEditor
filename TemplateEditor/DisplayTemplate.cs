@@ -16,6 +16,10 @@ public class DisplayTemplate
 
 	public bool HasChildTemplates => ChildTemplates != null && ChildTemplates.Count > 0;
 
+	public bool ShowsMatchingChildren { get; set; }
+
+	public bool CanToggleGroup => HasChildTemplates && !ShowsMatchingChildren;
+
 	public bool IsExpanded { get; set; }
 
 	public bool IsGroupChild { get; set; }

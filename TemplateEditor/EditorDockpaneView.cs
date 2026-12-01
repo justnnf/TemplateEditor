@@ -218,6 +218,7 @@ public class EditorDockpaneView : UserControl
 			Foreground = GetPrimaryForegroundBrush()
 		};
 		_searchBox = searchBox;
+		AutomationProperties.SetName(searchBox, "Search templates");
 		searchBox.SetBinding(TextBox.TextProperty, new Binding("SearchText")
 		{
 			UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged
@@ -281,9 +282,6 @@ public class EditorDockpaneView : UserControl
 			HorizontalAlignment = HorizontalAlignment.Right,
 			VerticalAlignment = VerticalAlignment.Center,
 			Foreground = GetMutedForegroundBrush(),
-			Background = Brushes.Transparent,
-			BorderBrush = Brushes.Transparent,
-			BorderThickness = new Thickness(0.0),
 			FontWeight = FontWeights.Bold,
 			ToolTip = "Clear search",
 		};
@@ -351,10 +349,7 @@ public class EditorDockpaneView : UserControl
 			HorizontalAlignment = HorizontalAlignment.Right
 		};
 		TextBlock attention = CreateFooterText("FooterAttentionStatus");
-		TextBlock count = CreateFooterText("TemplateCount");
-		count.Margin = new Thickness(12, 0, 0, 0);
 		details.Children.Add(attention);
-		details.Children.Add(count);
 		DockPanel.SetDock(details, Dock.Right);
 		panel.Children.Add(details);
 		DockPanel status = new DockPanel
@@ -523,13 +518,6 @@ public class EditorDockpaneView : UserControl
 		{
 			QueueAutoSizeColumns();
 		};
-		listViewUnits.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler(delegate (object sender, ScrollChangedEventArgs args)
-		{
-			if (Math.Abs(args.VerticalChange) > 0.01)
-			{
-				QueueAutoSizeColumns();
-			}
-		}));
 		listViewUnits.SizeChanged += delegate
 		{
 			QueueAutoSizeColumns();
@@ -858,7 +846,7 @@ public class EditorDockpaneView : UserControl
 		frameworkElementFactory2.SetValue(FrameworkElement.StyleProperty, CreateGroupToggleButtonStyle());
 		frameworkElementFactory2.SetValue(FrameworkElement.TagProperty, "GroupToggle");
 		frameworkElementFactory2.AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler(OnGroupToggleButtonClick));
-		frameworkElementFactory2.SetBinding(UIElement.VisibilityProperty, new Binding("HasChildTemplates")
+		frameworkElementFactory2.SetBinding(UIElement.VisibilityProperty, new Binding("CanToggleGroup")
 		{
 			Converter = new BooleanToVisibilityConverter()
 		});
@@ -877,8 +865,7 @@ public class EditorDockpaneView : UserControl
 			frameworkElementFactory3.AppendChild(name);
 			if (!compact)
 			{
-				FrameworkElementFactory details = new FrameworkElementFactory(typeof(TextBlock));
-				details.SetBinding(TextBlock.TextProperty, new Binding("SidebarDetails"));
+				FrameworkElementFactory details = CreateHighlightedTextFactory("SidebarDetails");
 				details.SetBinding(FrameworkElement.ToolTipProperty, new Binding("FullDetails"));
 				details.SetValue(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis);
 				details.SetValue(UIElement.OpacityProperty, 0.78);
@@ -889,7 +876,7 @@ public class EditorDockpaneView : UserControl
 		{
 			frameworkElementFactory3 = CreateHighlightedTextFactory("DisplayName");
 			frameworkElementFactory3.SetValue(TextBlock.TextWrappingProperty, TextWrapping.NoWrap);
-			frameworkElementFactory3.SetValue(TextBlock.TextTrimmingProperty, TextTrimming.None);
+			frameworkElementFactory3.SetValue(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis);
 			frameworkElementFactory3.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
 			frameworkElementFactory3.SetBinding(FrameworkElement.MarginProperty, new Binding("IsIndentedChild") { Converter = new ChildRowIndentConverter() });
 		}
@@ -984,77 +971,16 @@ public class EditorDockpaneView : UserControl
 	{
 		if (listViewUnits?.Items != null && _nameColumn != null && _typeColumn != null && _descriptionColumn != null)
 		{
-			List<DisplayTemplate> visibleTemplates = GetTemplatesInViewport();
-			double availableWidth = Math.Max(IsSidebarLayout ? 0 : 360, listViewUnits.ActualWidth - 24);
+			double availableWidth = Math.Max(0, listViewUnits.ActualWidth - 24);
 			if (IsSidebarLayout)
 			{
 				_nameColumn.Width = availableWidth;
 				return;
 			}
-			// Begin with balanced proportional widths. A column grows beyond that
-			// baseline only when its currently visible rows need more room; expanding
-			// a group therefore accounts for child names without widening collapsed views.
-			double naturalNameWidth = MeasureColumnWidth("Name", visibleTemplates.SelectMany(GetNameColumnText), 0) + 42;
-			double naturalTypeWidth = MeasureColumnWidth("Template Type", visibleTemplates.Select(template => template.TemplateType), 0);
-			_nameColumn.Width = Math.Max(availableWidth * 0.28, naturalNameWidth);
-			_typeColumn.Width = Math.Max(availableWidth * 0.24, naturalTypeWidth);
-			// Description never drives horizontal growth. Long values are truncated
-			// with an ellipsis and remain available through the existing tooltip.
-			_descriptionColumn.Width = Math.Max(240, availableWidth - _nameColumn.Width - _typeColumn.Width);
+			_nameColumn.Width = availableWidth * 0.42;
+			_typeColumn.Width = availableWidth * 0.24;
+			_descriptionColumn.Width = availableWidth - _nameColumn.Width - _typeColumn.Width;
 		}
-	}
-
-	private List<DisplayTemplate> GetTemplatesInViewport()
-	{
-		List<DisplayTemplate> visibleTemplates = new List<DisplayTemplate>();
-		for (int index = 0; index < listViewUnits.Items.Count; index++)
-		{
-			if (!(listViewUnits.ItemContainerGenerator.ContainerFromIndex(index) is ListViewItem row) || !(row.DataContext is DisplayTemplate template))
-			{
-				continue;
-			}
-
-			try
-			{
-				double rowTop = row.TransformToAncestor(listViewUnits).Transform(new Point()).Y;
-				if (rowTop + row.ActualHeight >= 0 && rowTop <= listViewUnits.ActualHeight)
-				{
-					visibleTemplates.Add(template);
-				}
-			}
-			catch (InvalidOperationException)
-			{
-				// Containers can detach during virtualization; the next queued layout
-				// pass will measure their replacements.
-			}
-		}
-		return visibleTemplates;
-	}
-
-	private double MeasureColumnWidth(string header, IEnumerable<string> values, double minimumWidth)
-	{
-		double num = MeasureText(header);
-		foreach (string value in values)
-		{
-			num = Math.Max(num, MeasureText(value));
-		}
-		return Math.Ceiling(Math.Max(minimumWidth, num + 28.0));
-	}
-
-	private static IEnumerable<string> GetNameColumnText(DisplayTemplate template)
-	{
-		yield return template.DisplayName;
-	}
-
-	private double MeasureText(string text)
-	{
-		if (string.IsNullOrEmpty(text))
-		{
-			return 0.0;
-		}
-		DpiScale dpi = VisualTreeHelper.GetDpi(this);
-		FormattedText formattedText = new FormattedText(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new Typeface(listViewUnits.FontFamily, listViewUnits.FontStyle, listViewUnits.FontWeight, listViewUnits.FontStretch), listViewUnits.FontSize, listViewUnits.Foreground, dpi.PixelsPerDip);
-		return formattedText.WidthIncludingTrailingWhitespace;
 	}
 
 	private static Button CreateSortableHeader(string text, string sortField)
@@ -1202,32 +1128,14 @@ public class EditorDockpaneView : UserControl
 
 	private static Style CreateClearSearchButtonStyle()
 	{
-		Style style = new Style(typeof(Button));
-		style.Setters.Add(new Setter(Control.BackgroundProperty, Brushes.Transparent));
-		style.Setters.Add(new Setter(Control.BorderBrushProperty, Brushes.Transparent));
-		style.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(0.0)));
-		style.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(0.0)));
-		style.Setters.Add(new Setter(Control.ForegroundProperty, Brushes.Red));
-		style.Setters.Add(new Setter(Control.FontWeightProperty, FontWeights.Bold));
-		ControlTemplate controlTemplate = new ControlTemplate(typeof(Button));
-		FrameworkElementFactory frameworkElementFactory = new FrameworkElementFactory(typeof(ContentPresenter));
-		frameworkElementFactory.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Center);
-		frameworkElementFactory.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
-		controlTemplate.VisualTree = frameworkElementFactory;
-		style.Setters.Add(new Setter(Control.TemplateProperty, controlTemplate));
+		var nativeStyle = Application.Current?.TryFindResource("Esri_ButtonBorderless") as Style;
+		Style style = new Style(typeof(Button), nativeStyle);
 		style.Triggers.Add(new DataTrigger
 		{
 			Binding = new Binding("SearchText"),
 			Value = string.Empty,
 			Setters = { (SetterBase)new Setter(UIElement.VisibilityProperty, Visibility.Collapsed) }
 		});
-		Trigger trigger = new Trigger
-		{
-			Property = UIElement.IsMouseOverProperty,
-			Value = true
-		};
-		trigger.Setters.Add(new Setter(Control.BackgroundProperty, new SolidColorBrush(Color.FromRgb(byte.MaxValue, 232, 232))));
-		style.Triggers.Add(trigger);
 		return style;
 	}
 
