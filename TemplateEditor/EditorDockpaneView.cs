@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -17,30 +16,6 @@ namespace TemplateEditor;
 
 public class EditorDockpaneView : UserControl
 {
-	private sealed class StatusBrushConverter : IValueConverter
-	{
-		public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
-		{
-			string status = value as string ?? string.Empty;
-			if (status.IndexOf("fail", StringComparison.OrdinalIgnoreCase) >= 0 || status.IndexOf("error", StringComparison.OrdinalIgnoreCase) >= 0)
-			{
-				return new SolidColorBrush(Color.FromRgb(218, 54, 51));
-			}
-			if (status.IndexOf("missing", StringComparison.OrdinalIgnoreCase) >= 0 || status.IndexOf("unavailable", StringComparison.OrdinalIgnoreCase) >= 0 || status.IndexOf("choose", StringComparison.OrdinalIgnoreCase) >= 0)
-			{
-				return new SolidColorBrush(Color.FromRgb(224, 154, 35));
-			}
-			return new SolidColorBrush(Color.FromRgb(52, 168, 83));
-		}
-
-		public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
-		{
-			return Binding.DoNothing;
-		}
-	}
-
-	private static readonly IValueConverter StatusBrush = new StatusBrushConverter();
-
 	internal ListView listViewUnits;
 	private TextBox _searchBox;
 
@@ -123,19 +98,12 @@ public class EditorDockpaneView : UserControl
 			{
 				Height = new GridLength(1.0, GridUnitType.Star)
 			});
-			grid.RowDefinitions.Add(new RowDefinition
-			{
-				Height = GridLength.Auto
-			});
 			UIElement element = CreateFilterPanel(flag, sidebar);
 			Grid.SetRow(element, 0);
 			grid.Children.Add(element);
 			UIElement element2 = CreateTemplateListHost(flag, sidebar);
 			Grid.SetRow(element2, 1);
 			grid.Children.Add(element2);
-			UIElement element3 = CreateStatusFooter(flag);
-			Grid.SetRow(element3, 2);
-			grid.Children.Add(element3);
 			base.Content = grid;
 			LogService.Write("EditorDockpaneView.InitializeComponent completed.");
 		}
@@ -372,74 +340,6 @@ public class EditorDockpaneView : UserControl
 			Thickness placeholderMargin = new Thickness(compact ? 24 : 28, 0, rightPadding, 0);
 			if (placeholder.Margin != placeholderMargin)
 				placeholder.Margin = placeholderMargin;
-		}
-	}
-
-	private static UIElement CreateStatusFooter(bool compact)
-	{
-		Border footer = new Border
-		{
-			Margin = compact ? new Thickness(0, 4, 0, 0) : new Thickness(0, 8, 0, 0),
-			Padding = compact ? new Thickness(6, 2, 6, 2) : new Thickness(7, 2, 7, 2),
-			Background = GetPanelBackgroundBrush(),
-			BorderBrush = GetSubtleBorderBrush(),
-			BorderThickness = new Thickness(1),
-			MinHeight = 28
-		};
-		footer.SetBinding(FrameworkElement.ToolTipProperty, new Binding("FooterDetailsStatus"));
-		footer.SetResourceReference(Border.BackgroundProperty, "Esri_ControlBackgroundBrush");
-		footer.SetResourceReference(Border.BorderBrushProperty, "Esri_BorderBrush");
-		DockPanel panel = new DockPanel { LastChildFill = true };
-		StackPanel details = new StackPanel
-		{
-			Orientation = Orientation.Horizontal,
-			HorizontalAlignment = HorizontalAlignment.Right
-		};
-		TextBlock attention = CreateFooterText("FooterAttentionStatus");
-		details.Children.Add(attention);
-		DockPanel.SetDock(details, Dock.Right);
-		panel.Children.Add(details);
-		DockPanel status = new DockPanel
-		{
-			VerticalAlignment = VerticalAlignment.Center,
-			LastChildFill = true
-		};
-		TextBlock statusIndicator = new TextBlock
-		{
-			Text = "●",
-			FontSize = 16,
-			Margin = new Thickness(0, 0, 6, 0),
-			VerticalAlignment = VerticalAlignment.Center
-		};
-		statusIndicator.SetBinding(TextBlock.ForegroundProperty, new Binding("PlacementStatus") { Converter = StatusBrush });
-		DockPanel.SetDock(statusIndicator, Dock.Left);
-		status.Children.Add(statusIndicator);
-		TextBlock placement = new TextBlock
-		{
-			Foreground = GetPrimaryForegroundBrush(),
-			TextTrimming = TextTrimming.CharacterEllipsis,
-			VerticalAlignment = VerticalAlignment.Center
-		};
-		placement.SetBinding(TextBlock.TextProperty, new Binding("PlacementStatus"));
-		placement.SetResourceReference(TextBlock.ForegroundProperty, "Esri_TextControlBrush");
-		placement.SetBinding(FrameworkElement.ToolTipProperty, new Binding("PlacementStatus"));
-		status.Children.Add(placement);
-		panel.Children.Add(status);
-		footer.Child = panel;
-		return footer;
-
-		static TextBlock CreateFooterText(string bindingPath)
-		{
-			TextBlock text = new TextBlock
-			{
-				Foreground = GetMutedForegroundBrush(),
-				VerticalAlignment = VerticalAlignment.Center,
-				TextTrimming = TextTrimming.CharacterEllipsis
-			};
-			text.SetBinding(TextBlock.TextProperty, new Binding(bindingPath));
-			text.SetResourceReference(TextBlock.ForegroundProperty, "Esri_TextStyleSubduedBrush");
-			text.SetBinding(FrameworkElement.ToolTipProperty, new Binding(bindingPath));
-			return text;
 		}
 	}
 
@@ -891,11 +791,13 @@ public class EditorDockpaneView : UserControl
 		frameworkElementFactory.SetValue(DockPanel.LastChildFillProperty, true);
 		FrameworkElementFactory frameworkElementFactory2 = new FrameworkElementFactory(typeof(Button));
 		frameworkElementFactory2.SetValue(FrameworkElement.MinWidthProperty, 0.0);
-		frameworkElementFactory2.SetValue(FrameworkElement.WidthProperty, sidebar ? 22.0 : 16.0);
-		frameworkElementFactory2.SetValue(FrameworkElement.HeightProperty, 22.0);
+		frameworkElementFactory2.SetValue(FrameworkElement.WidthProperty, sidebar ? 18.0 : 16.0);
+		frameworkElementFactory2.SetValue(FrameworkElement.HeightProperty, sidebar ? 18.0 : 22.0);
 		frameworkElementFactory2.SetValue(FrameworkElement.VerticalAlignmentProperty, sidebar ? VerticalAlignment.Top : VerticalAlignment.Center);
-		frameworkElementFactory2.SetValue(FrameworkElement.MarginProperty, new Thickness(0, 0, sidebar ? 4 : 2, 0));
+		frameworkElementFactory2.SetValue(FrameworkElement.MarginProperty, sidebar ? new Thickness(0, 2, 2, 0) : new Thickness(0, 0, 2, 0));
 		frameworkElementFactory2.SetValue(Control.PaddingProperty, new Thickness(0.0));
+		frameworkElementFactory2.SetValue(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Right);
+		frameworkElementFactory2.SetValue(Control.VerticalContentAlignmentProperty, VerticalAlignment.Center);
 		frameworkElementFactory2.SetValue(FrameworkElement.StyleProperty, CreateGroupToggleButtonStyle());
 		frameworkElementFactory2.SetValue(FrameworkElement.TagProperty, "GroupToggle");
 		frameworkElementFactory2.AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler(OnGroupToggleButtonClick));
