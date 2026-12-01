@@ -414,6 +414,7 @@ internal sealed class PlacementAttributeOverrideWindow : ArcGIS.Desktop.Framewor
 				HorizontalAlignment = HorizontalAlignment.Stretch,
 				MinHeight = 26,
 				VerticalAlignment = VerticalAlignment.Center,
+				VerticalContentAlignment = VerticalAlignment.Center,
 				Padding = new Thickness(6.0, 1.0, 6.0, 1.0),
 				MaxDropDownHeight = 260,
 				IsTextSearchEnabled = true,
@@ -434,6 +435,7 @@ internal sealed class PlacementAttributeOverrideWindow : ArcGIS.Desktop.Framewor
 				HorizontalAlignment = HorizontalAlignment.Stretch,
 				MinHeight = 26,
 				VerticalAlignment = VerticalAlignment.Center,
+				VerticalContentAlignment = VerticalAlignment.Center,
 				Padding = new Thickness(6.0, 1.0, 6.0, 1.0),
 			};
 			textBox.TextChanged += delegate

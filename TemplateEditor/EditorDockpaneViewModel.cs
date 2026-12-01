@@ -504,9 +504,17 @@ internal class EditorDockpaneViewModel : DockPane
 			return;
 		}
 
+		DisplayTemplate previousTemplate = _selectedTemplate;
+		bool confirmed = false;
 		try
 		{
-			if (await PlacementAttributeOverrideService.ConfigureOneTimePlacementOverridesAsync(template))
+			if (ReferenceEquals(previousTemplate, template))
+				ApplySelectedTemplateState(template, resetMirrorMode: false);
+			else
+				SelectTemplate(template, resetMirrorMode: false, activateTemplate: false);
+
+			confirmed = await PlacementAttributeOverrideService.ConfigureOneTimePlacementOverridesAsync(template);
+			if (confirmed)
 			{
 				SelectTemplate(template);
 			}
@@ -515,6 +523,11 @@ internal class EditorDockpaneViewModel : DockPane
 		{
 			LogService.LogException("Could not open one-time placement overrides for '" + template.DisplayName + "'.", exception);
 			DialogService.Show("Placement overrides could not be opened.\n\n" + exception.Message, "Template Editor");
+		}
+		finally
+		{
+			if (!confirmed && !ReferenceEquals(previousTemplate, template) && ReferenceEquals(_selectedTemplate, template))
+				SelectTemplate(previousTemplate, resetMirrorMode: false, activateTemplate: false);
 		}
 	}
 
