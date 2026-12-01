@@ -210,8 +210,6 @@ public class EditorDockpaneView : UserControl
 			Margin = sidebar ? new Thickness(0, 0, 0, SidebarFilterGap) : new Thickness(compact ? 8.0 : 12.0, 0.0, 0.0, 0.0),
 			MinWidth = 0
 		};
-		grid2.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-		grid2.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 		TextBox searchBox = new TextBox
 		{
 			Padding = (compact ? new Thickness(24.0, 3.0, 92.0, 3.0) : new Thickness(28.0, 5.0, 110.0, 5.0)),
@@ -356,14 +354,7 @@ public class EditorDockpaneView : UserControl
 		}
 		void UpdateSearchLayout()
 		{
-			bool inlineCount = grid2.ActualWidth >= 470;
-			int countRow = inlineCount ? 0 : 1;
-			if (Grid.GetRow(resultCount) != countRow)
-				Grid.SetRow(resultCount, countRow);
-			Thickness countMargin = inlineCount ? new Thickness(0, 0, 28, 0) : new Thickness(0, 2, 0, 0);
-			if (resultCount.Margin != countMargin)
-				resultCount.Margin = countMargin;
-			double rightPadding = inlineCount ? resultCount.ActualWidth + 34 : 28;
+			double rightPadding = resultCount.ActualWidth + 34;
 			Thickness padding = searchBox.Padding;
 			if (Math.Abs(padding.Right - rightPadding) > 0.5)
 				searchBox.Padding = new Thickness(padding.Left, padding.Top, rightPadding, padding.Bottom);
@@ -909,19 +900,19 @@ public class EditorDockpaneView : UserControl
 			frameworkElementFactory3 = new FrameworkElementFactory(typeof(StackPanel));
 			frameworkElementFactory3.SetBinding(FrameworkElement.MarginProperty, new Binding("IsIndentedChild") { Converter = new ChildRowIndentConverter() });
 			frameworkElementFactory3.SetBinding(FrameworkElement.ToolTipProperty, new Binding("FullDetails"));
-			FrameworkElementFactory name = CreateHighlightedTextFactory(compact ? "CompactDisplayName" : "DisplayName");
+			FrameworkElementFactory name = CreateHighlightedTextFactory("DisplayName");
 			name.SetValue(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis);
 			name.SetValue(TextBlock.FontWeightProperty, FontWeights.SemiBold);
 			name.SetBinding(FrameworkElement.ToolTipProperty, new Binding("FullDetails"));
 			frameworkElementFactory3.AppendChild(name);
-			if (!compact)
-			{
-				FrameworkElementFactory details = CreateHighlightedTextFactory("SidebarDetails");
-				details.SetBinding(FrameworkElement.ToolTipProperty, new Binding("FullDetails"));
-				details.SetValue(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis);
-				details.SetValue(UIElement.OpacityProperty, 0.78);
-				frameworkElementFactory3.AppendChild(details);
-			}
+			FrameworkElementFactory type = CreateHighlightedTextFactory("TemplateType");
+			type.SetValue(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis);
+			type.SetValue(UIElement.OpacityProperty, 0.78);
+			frameworkElementFactory3.AppendChild(type);
+			FrameworkElementFactory description = CreateHighlightedTextFactory("Description");
+			description.SetValue(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis);
+			description.SetValue(UIElement.OpacityProperty, 0.68);
+			frameworkElementFactory3.AppendChild(description);
 		}
 		else
 		{
