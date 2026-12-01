@@ -21,4 +21,6 @@ internal sealed class PlacedFeatureContext
 	public bool AllowPlacementEnhancements { get; set; } = true;
 
 	public MapPoint SplitPointOverride { get; set; }
+
+	public PlacementEnhancementResult EnhancementResult { get; set; }
 }

@@ -41,6 +41,8 @@ internal static class CommonFunctions
 		public List<AssociationObject> ConfiguredAssociations { get; set; }
 
 		public bool ApplyConfiguredAssociations { get; set; }
+
+		public PlacementEnhancementResult InlineActions { get; set; }
 	}
 
 	private sealed class ConfiguredAssociationResult
@@ -313,9 +315,10 @@ internal static class CommonFunctions
 					associationResult = await ExecuteConfiguredAssociationsAsync(placement);
 				}
 				EditorDockpaneViewModel.SetPlacementStatus("Finishing " + selectedTemplate.DisplayName + ": checking split and containment options...");
-				await FinalizePlacementAsync(placement.CreatedFeatures, applyPostPlacementEnhancements: true, associationResult.CreatedPairs);
-				bool hasWarnings = associationResult.HasFailures || PlacementAttributeOverrideService.HasPlacementWarnings();
-				EditorDockpaneViewModel.PostPlacementSummary(BuildPlacementSummary(selectedTemplate.DisplayName, placement, associationResult), AppendPlacementWarnings(BuildPlacementSummaryDetails(associationResult)), hasWarnings);
+				PlacementEnhancementResult enhancements = await FinalizePlacementAsync(placement.CreatedFeatures, applyPostPlacementEnhancements: true, associationResult.CreatedPairs);
+				enhancements.Include(placement.InlineActions);
+				bool hasWarnings = associationResult.HasFailures || enhancements.HasFailures || PlacementAttributeOverrideService.HasPlacementWarnings();
+				EditorDockpaneViewModel.PostPlacementSummary(BuildPlacementSummary(selectedTemplate.DisplayName, selectedTemplate.TemplateType, placement, associationResult, enhancements), AppendPlacementWarnings(BuildPlacementSummaryDetails(associationResult, enhancements)), hasWarnings);
 				return true;
 			}
 			EditorDockpaneViewModel.SetPlacementStatus("Placement failed. Choose a fallback option or cancel.");
@@ -540,15 +543,16 @@ internal static class CommonFunctions
 			SelectNewFeatures = true
 		};
 		List<PlacedFeatureContext> createdFeatures = new List<PlacedFeatureContext>();
+		PlacementEnhancementResult inlineActions = new PlacementEnhancementResult();
 		Geometry featureGeometry = CreateGeometryForSingleGroupPart(childTemplateRef, sketchGeometry, rotationDegrees);
 		Action updateSelection = null;
 		if (IsStructureJunctionObjectTemplate(template))
 		{
-			updateSelection = await CreateSJOAttachmentsForPoles(template, featureGeometry, operation, PlacementOptions.Full);
+			updateSelection = await CreateSJOAttachmentsForPoles(template, featureGeometry, operation, PlacementOptions.Full, inlineActions.RecordAssociation, inlineActions.RecordNonSpatialRow);
 		}
 		else if (!IsFeatureLayerTemplate(template))
 		{
-			await CreateTableRowWithAutoAssociationAsync(template, featureGeometry, operation, PlacementOptions.Full, childTemplate.ParentTemplateName, childTemplate.FeatureId);
+			await CreateTableRowWithAutoAssociationAsync(template, featureGeometry, operation, PlacementOptions.Full, childTemplate.ParentTemplateName, childTemplate.FeatureId, inlineActions.RecordAssociation, inlineActions.RecordNonSpatialRow);
 		}
 		else
 		{
@@ -562,9 +566,16 @@ internal static class CommonFunctions
 			return false;
 		}
 		EditorDockpaneViewModel.SetPlacementStatus("Finishing " + childTemplate.DisplayName + ": checking split and containment options...");
-		await FinalizePlacementAsync(createdFeatures, applyPostPlacementEnhancements: true);
-		bool hasWarnings = PlacementAttributeOverrideService.HasPlacementWarnings();
-		EditorDockpaneViewModel.PostPlacementSummary($"Placed {childTemplate.ParentTemplateName} part {childTemplate.DisplayName}.", AppendPlacementWarnings(null), hasWarnings);
+		PlacementEnhancementResult enhancements = await FinalizePlacementAsync(createdFeatures, applyPostPlacementEnhancements: true);
+		enhancements.Include(inlineActions);
+		bool hasWarnings = enhancements.HasFailures || PlacementAttributeOverrideService.HasPlacementWarnings();
+		string childSummary = $"Placed {childTemplate.ParentTemplateName} part {childTemplate.DisplayName}" +
+			(string.IsNullOrWhiteSpace(childTemplate.TemplateType) ? "." : $" ({childTemplate.TemplateType}).");
+		if (inlineActions.NonSpatialRowCount > 0)
+			childSummary += $"\nCreated {inlineActions.NonSpatialRowCount} non-spatial {(inlineActions.NonSpatialRowCount == 1 ? "row" : "rows")}.";
+		else if (createdFeatures.Count > 0)
+			childSummary += $"\nCreated {createdFeatures.Count} {(createdFeatures.Count == 1 ? "feature" : "features")}.";
+		EditorDockpaneViewModel.PostPlacementSummary(AppendEnhancementSummary(childSummary, enhancements), AppendPlacementWarnings(BuildPlacementSummaryDetails(null, enhancements)), hasWarnings);
 		return true;
 	}
 
@@ -581,7 +592,7 @@ internal static class CommonFunctions
 			{
 				await PopulateFeatureInfoDetailsAsync(placementWithoutAssociations.FeatureInfos);
 				await FinalizePlacementAsync(placementWithoutAssociations.CreatedFeatures, applyPostPlacementEnhancements: false);
-				EditorDockpaneViewModel.PostPlacementSummary(BuildPlacementSummary(templateName, placementWithoutAssociations), AppendPlacementWarnings("Placed without configured associations."), warning: true);
+				EditorDockpaneViewModel.PostPlacementSummary(BuildPlacementSummary(templateName, AddinConfiguration.SelectedTemplate?.TemplateType, placementWithoutAssociations, enhancements: placementWithoutAssociations.InlineActions), AppendPlacementWarnings("Placed without configured associations."), warning: true);
 				return true;
 			}
 			originalErrorMessage = associationFallbackError;
@@ -595,7 +606,7 @@ internal static class CommonFunctions
 			{
 				await PopulateFeatureInfoDetailsAsync(minimalPlacement.FeatureInfos);
 				await FinalizePlacementAsync(minimalPlacement.CreatedFeatures, applyPostPlacementEnhancements: false);
-				EditorDockpaneViewModel.PostPlacementSummary(BuildPlacementSummary(templateName, minimalPlacement), AppendPlacementWarnings("Used only subtype and required attributes; no configured associations."), warning: true);
+				EditorDockpaneViewModel.PostPlacementSummary(BuildPlacementSummary(templateName, AddinConfiguration.SelectedTemplate?.TemplateType, minimalPlacement, enhancements: minimalPlacement.InlineActions), AppendPlacementWarnings("Used only subtype and required attributes; no configured associations."), warning: true);
 				return true;
 			}
 			originalErrorMessage = minimalError;
@@ -605,10 +616,10 @@ internal static class CommonFunctions
 		return false;
 	}
 
-	private static string BuildPlacementSummary(string templateName, PlacementBuildResult placement, ConfiguredAssociationResult associationResult = null)
+	private static string BuildPlacementSummary(string templateName, string templateType, PlacementBuildResult placement, ConfiguredAssociationResult associationResult = null, PlacementEnhancementResult enhancements = null)
 	{
 		int featureCount = placement?.FeatureInfos?.Count(info => info.IsSpatialFeature) ?? 0;
-		int rowCount = placement?.FeatureInfos?.Count(info => !info.IsSpatialFeature) ?? 0;
+		int rowCount = (placement?.FeatureInfos?.Count(info => !info.IsSpatialFeature) ?? 0) + (placement?.InlineActions?.NonSpatialRowCount ?? 0);
 		if (placement?.FeatureInfos?.Count == 0)
 			featureCount = placement.CreatedFeatures?.Count ?? 0;
 		int associationCount = associationResult?.CreatedCount ?? 0;
@@ -619,17 +630,43 @@ internal static class CommonFunctions
 			created.Add($"{rowCount} non-spatial {(rowCount == 1 ? "row" : "rows")}");
 		if (associationCount > 0 && placement?.ApplyConfiguredAssociations == true)
 			created.Add($"{associationCount} configured {(associationCount == 1 ? "association" : "associations")}");
-		string heading = $"Placed {templateName}.";
-		return created.Count == 0 ? heading : heading + "\nCreated " + string.Join(", ", created) + ".";
+		string heading = $"Placed {templateName}" + (string.IsNullOrWhiteSpace(templateType) ? "." : $" ({templateType}).");
+		string summary = created.Count == 0 ? heading : heading + "\nCreated " + string.Join(", ", created) + ".";
+		return AppendEnhancementSummary(summary, enhancements);
 	}
 
-	private static string BuildPlacementSummaryDetails(ConfiguredAssociationResult associationResult)
+	private static string AppendEnhancementSummary(string summary, PlacementEnhancementResult enhancements)
 	{
-		if (associationResult == null || !associationResult.HasFailures)
+		if (enhancements == null || (enhancements.SplitCount == 0 && enhancements.AssociationCount == 0))
+			return summary;
+		List<string> actions = new List<string>();
+		if (enhancements.SplitCount > 0)
+			actions.Add($"split {enhancements.SplitCount} {(enhancements.SplitCount == 1 ? "line" : "lines")}");
+		foreach (var association in enhancements.Associations.OrderBy(pair => (int)pair.Key))
 		{
-			return null;
+			string type = (int)association.Key switch
+			{
+				1 => "junction connectivity",
+				2 => "containment",
+				3 => "structural attachment",
+				4 => "from-side connectivity",
+				5 => "midspan connectivity",
+				6 => "to-side connectivity",
+				_ => "additional"
+			};
+			actions.Add($"created {association.Value} {type} {(association.Value == 1 ? "association" : "associations")}");
 		}
-		return $"{associationResult.FailedCount} configured association(s) could not be created. Review the diagnostics and verify the placed template before continuing.";
+		return summary + "\nOther actions: " + string.Join("; ", actions) + ".";
+	}
+
+	private static string BuildPlacementSummaryDetails(ConfiguredAssociationResult associationResult, PlacementEnhancementResult enhancements = null)
+	{
+		List<string> details = new List<string>();
+		if (associationResult?.HasFailures == true)
+			details.Add($"{associationResult.FailedCount} configured association(s) could not be created. Review the diagnostics and verify the placed template before continuing.");
+		if (enhancements?.HasFailures == true)
+			details.Add("Some post-placement actions failed or were skipped. Review the diagnostics.");
+		return details.Count == 0 ? null : string.Join("\n", details);
 	}
 
 	private static string AppendPlacementWarnings(string details)
@@ -699,6 +736,7 @@ internal static class CommonFunctions
 		List<PlacedFeatureContext> createdFeatures = new List<PlacedFeatureContext>();
 		List<FeatureInfo> featureInfos = new List<FeatureInfo>();
 		List<AssociationObject> configuredAssociations = new List<AssociationObject>();
+		PlacementEnhancementResult inlineActions = new PlacementEnhancementResult();
 		Action updateSelection = null;
 		if (!isSimpleTemplate)
 		{
@@ -717,11 +755,11 @@ internal static class CommonFunctions
 			}
 			else if (IsStructureJunctionObjectTemplate(template))
 			{
-				updateSelection = await CreateSJOAttachmentsForPoles(template, sketchGeometry, operation, options);
+				updateSelection = await CreateSJOAttachmentsForPoles(template, sketchGeometry, operation, options, inlineActions.RecordAssociation, inlineActions.RecordNonSpatialRow);
 			}
 			else if (!IsFeatureLayerTemplate(template))
 			{
-				await CreateTableRowWithAutoAssociationAsync(template, sketchGeometry, operation, options);
+				await CreateTableRowWithAutoAssociationAsync(template, sketchGeometry, operation, options, onAssociationQueued: inlineActions.RecordAssociation, onRowQueued: inlineActions.RecordNonSpatialRow);
 			}
 			else
 			{
@@ -735,6 +773,7 @@ internal static class CommonFunctions
 			CreatedFeatures = createdFeatures,
 			FeatureInfos = featureInfos,
 			ConfiguredAssociations = configuredAssociations,
+			InlineActions = inlineActions,
 			ApplyConfiguredAssociations = (!isSimpleTemplate && options.IncludeConfiguredAssociations)
 		};
 	}
@@ -804,13 +843,14 @@ internal static class CommonFunctions
 		});
 	}
 
-	private static async Task FinalizePlacementAsync(List<PlacedFeatureContext> createdFeatures, bool applyPostPlacementEnhancements, IReadOnlyList<ExistingAssociationPair> configuredAssociationPairs = null)
+	private static async Task<PlacementEnhancementResult> FinalizePlacementAsync(List<PlacedFeatureContext> createdFeatures, bool applyPostPlacementEnhancements, IReadOnlyList<ExistingAssociationPair> configuredAssociationPairs = null)
 	{
 		await PopulatePlacedFeatureDetails(createdFeatures);
 		if (applyPostPlacementEnhancements)
 		{
-			await PlacementEnhancementService.ApplyPostPlacementEnhancementsAsync(createdFeatures, configuredAssociationPairs);
+			return await PlacementEnhancementService.ApplyPostPlacementEnhancementsAsync(createdFeatures, configuredAssociationPairs);
 		}
+		return new PlacementEnhancementResult();
 	}
 
 	private static bool TryBuildConfiguredAssociationPair(AssociationObject association, FeatureInfo fromInfo, FeatureInfo toInfo, out ExistingAssociationPair pair, out string failure)
@@ -1144,7 +1184,7 @@ internal static class CommonFunctions
 		}, TaskCreationOptions.None);
 	}
 
-	private static async Task CreateTableRowWithAutoAssociationAsync(SimpleTemplate template, Geometry sketchGeometry, EditOperation operation, PlacementOptions options, string parentTemplateName = null, int featureId = 0)
+	private static async Task CreateTableRowWithAutoAssociationAsync(SimpleTemplate template, Geometry sketchGeometry, EditOperation operation, PlacementOptions options, string parentTemplateName = null, int featureId = 0, Action<AssociationType> onAssociationQueued = null, Action onRowQueued = null)
 	{
 		if (!options.IncludeConfiguredAssociations)
 		{
@@ -1153,6 +1193,7 @@ internal static class CommonFunctions
 				throw new OperationCanceledException();
 			}
 			await CreateFeatureOrRowFromSimpleTemplate(template, sketchGeometry, operation, options.IncludeDefaultAttributes, 0.0, parentTemplateName, featureId);
+			onRowQueued?.Invoke();
 			return;
 		}
 		List<(FeatureLayer Layer, long ObjectID, string Label, string OwningGroup)> selectedCandidates = await GetSelectedFeaturesForTableAssociationAsync();
@@ -1163,6 +1204,7 @@ internal static class CommonFunctions
 				throw new OperationCanceledException();
 			}
 			await CreateFeatureOrRowFromSimpleTemplate(template, sketchGeometry, operation, options.IncludeDefaultAttributes, 0.0, parentTemplateName, featureId);
+			onRowQueued?.Invoke();
 			return;
 		}
 		List<((FeatureLayer Layer, long ObjectID, string Label, string OwningGroup) Candidate, List<(AssociationObject Rule, bool IsReversed)> Rules)> candidatesWithRules = (from c in selectedCandidates
@@ -1176,6 +1218,7 @@ internal static class CommonFunctions
 				throw new OperationCanceledException();
 			}
 			await CreateFeatureOrRowFromSimpleTemplate(template, sketchGeometry, operation, options.IncludeDefaultAttributes, 0.0, parentTemplateName, featureId);
+			onRowQueued?.Invoke();
 			return;
 		}
 		string associationSummary = ((candidatesWithRules.Count == 1) ? (candidatesWithRules[0].Candidate.Label + ":\n" + BuildTableAssociationSummary(candidatesWithRules[0].Rules)) : string.Join("\n", candidatesWithRules.Select((((FeatureLayer Layer, long ObjectID, string Label, string OwningGroup) Candidate, List<(AssociationObject Rule, bool IsReversed)> Rules) pair) => pair.Candidate.Label + ":\n" + BuildTableAssociationSummary(pair.Rules))));
@@ -1185,6 +1228,7 @@ internal static class CommonFunctions
 			throw new OperationCanceledException();
 		}
 		RowToken rowToken = await CreateFeatureOrRowFromSimpleTemplate(template, sketchGeometry, operation, options.IncludeDefaultAttributes, 0.0, parentTemplateName, featureId);
+		onRowQueued?.Invoke();
 		if (result != MessageBoxResult.Yes)
 		{
 			return;
@@ -1203,6 +1247,8 @@ internal static class CommonFunctions
 				if (assocDesc != null)
 				{
 					operation.Create(assocDesc);
+					AssociationType? type = GetAssociationType(rule.Type);
+					if (type.HasValue) onAssociationQueued?.Invoke(type.Value);
 				}
 			}
 		}
@@ -1336,7 +1382,7 @@ internal static class CommonFunctions
 		}, TaskCreationOptions.None);
 	}
 
-	private static async Task<Action> CreateSJOAttachmentsForPoles(SimpleTemplate template, Geometry sketchGeometry, EditOperation operation, PlacementOptions options)
+	private static async Task<Action> CreateSJOAttachmentsForPoles(SimpleTemplate template, Geometry sketchGeometry, EditOperation operation, PlacementOptions options, Action<AssociationType> onAssociationQueued = null, Action onRowQueued = null)
 	{
 		if (options.IncludeConfiguredAssociations)
 		{
@@ -1363,7 +1409,9 @@ internal static class CommonFunctions
 					foreach (var pole in poles)
 					{
 						var token = await CreateFeatureOrRowFromSimpleTemplate(template, sketchGeometry, operation, options.IncludeDefaultAttributes);
+						onRowQueued?.Invoke();
 						operation.Create(new AssociationDescription((AssociationType)3, new RowHandle(pole.Layer, pole.ObjectID), new RowHandle(token)));
+						onAssociationQueued?.Invoke((AssociationType)3);
 						tokens.Add(token);
 					}
 
@@ -1391,6 +1439,7 @@ internal static class CommonFunctions
 		}
 
 		await CreateFeatureOrRowFromSimpleTemplate(template, sketchGeometry, operation, options.IncludeDefaultAttributes);
+		onRowQueued?.Invoke();
 		return null;
 	}
 

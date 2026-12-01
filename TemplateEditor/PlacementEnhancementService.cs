@@ -121,12 +121,15 @@ internal static class PlacementEnhancementService
 		}
 	}
 
-	public static async Task ApplyPostPlacementEnhancementsAsync(IReadOnlyList<PlacedFeatureContext> createdFeatures, IReadOnlyList<ExistingAssociationPair> existingAssociations = null)
+	public static async Task<PlacementEnhancementResult> ApplyPostPlacementEnhancementsAsync(IReadOnlyList<PlacedFeatureContext> createdFeatures, IReadOnlyList<ExistingAssociationPair> existingAssociations = null)
 	{
+		PlacementEnhancementResult result = new PlacementEnhancementResult();
 		if (createdFeatures == null || createdFeatures.Count == 0)
 		{
-			return;
+			return result;
 		}
+		foreach (PlacedFeatureContext feature in createdFeatures)
+			if (feature != null) feature.EnhancementResult = result;
 		MapView map = MapView.Active;
 		string tool = FrameworkApplication.CurrentTool;
 		if (await EnhancementPromptGate.WaitAsync(TimeSpan.FromSeconds(30.0)))
@@ -138,31 +141,33 @@ internal static class PlacementEnhancementService
 				{
 					if (!ReferenceEquals(MapView.Active, map) || FrameworkApplication.CurrentTool != tool)
 					{
-						return;
+						return result;
 					}
 					if (createdFeature?.Layer != null && createdFeature.Geometry != null && createdFeature.ObjectID > 0 && createdFeature.AllowPlacementEnhancements)
 					{
-						await RunEnhancementStepAsync("line split", () => TryPromptForLineSplitAsync(createdFeature, createdFeatures, processedSplitPointKeys));
+						await RunEnhancementStepAsync("line split", () => TryPromptForLineSplitAsync(createdFeature, createdFeatures, processedSplitPointKeys), result);
 						await WaitForEnhancementSettleAsync();
 						if (!ReferenceEquals(MapView.Active, map) || FrameworkApplication.CurrentTool != tool)
 						{
-							return;
+							return result;
 						}
-						await RunEnhancementStepAsync("association", () => TryPromptForAssociationsAsync(createdFeature, createdFeatures, existingAssociations));
+						await RunEnhancementStepAsync("association", () => TryPromptForAssociationsAsync(createdFeature, createdFeatures, existingAssociations), result);
 						await WaitForEnhancementSettleAsync();
 					}
 				}
-				return;
+				return result;
 			}
 			finally
 			{
 				EnhancementPromptGate.Release();
 			}
 		}
+		result.RecordFailure();
 		await ShowMessageBoxAsync("Automatic split and association prompts were skipped because another Template Editor placement prompt is still open. Finish the open prompt, then review the placed feature's associations before continuing.", "Template Editor", MessageBoxButton.OK);
+		return result;
 	}
 
-	private static async Task RunEnhancementStepAsync(string stepName, Func<Task> action)
+	private static async Task RunEnhancementStepAsync(string stepName, Func<Task> action, PlacementEnhancementResult result)
 	{
 		try
 		{
@@ -170,6 +175,7 @@ internal static class PlacementEnhancementService
 		}
 		catch (Exception ex)
 		{
+			result.RecordFailure();
 			LogService.LogException("Automatic " + stepName + " step failed.", ex);
 			TemplateEditorSettings settings = AddinConfiguration.Settings;
 			if (settings != null && !settings.ShowAutomaticStepDiagnostics)
@@ -325,7 +331,8 @@ internal static class PlacementEnhancementService
 				}
 			}
 		}
-		await ExecuteSplitAsync(splitCandidate.Layer, splitCandidate.ObjectID, splitPoint);
+		if (await ExecuteSplitAsync(splitCandidate.Layer, splitCandidate.ObjectID, splitPoint))
+			createdFeature.EnhancementResult?.RecordSplit();
 	}
 
 	private static string GetSplitPointKey(MapPoint point)
@@ -603,10 +610,12 @@ internal static class PlacementEnhancementService
 		try
 		{
 			await ExecuteAssociationAsync(createdFeature, chosenCandidate);
+			createdFeature.EnhancementResult?.RecordAssociation(chosenCandidate.AssociationType);
 			return AssociationPromptResult.Created(chosenCandidate);
 		}
 		catch (Exception ex)
 		{
+			createdFeature.EnhancementResult?.RecordFailure();
 			await ShowMessageBoxAsync("The association could not be created.\n\n" + ex.Message, "Template Editor", MessageBoxButton.OK);
 			return AssociationPromptResult.Failed(chosenCandidate);
 		}
@@ -633,6 +642,7 @@ internal static class PlacementEnhancementService
 			}
 		}
 		int createdCount = 0;
+		List<AssociationType> createdTypes = new List<AssociationType>();
 		List<string> failures = new List<string>();
 		await QueuedTask.Run((Action)delegate
 		{
@@ -642,6 +652,7 @@ internal static class PlacementEnhancementService
 				{
 					ExecuteAssociation(createdFeature, candidate, showProgressor: false);
 					createdCount++;
+					createdTypes.Add(candidate.AssociationType);
 				}
 				catch (Exception ex)
 				{
@@ -649,8 +660,11 @@ internal static class PlacementEnhancementService
 				}
 			}
 		}, TaskCreationOptions.None);
+		foreach (AssociationType type in createdTypes)
+			createdFeature.EnhancementResult?.RecordAssociation(type);
 		if (failures.Count > 0)
 		{
+			createdFeature.EnhancementResult?.RecordFailure();
 			string displayedFailures = string.Join("\n", failures.Take(8));
 			string additionalFailureText = ((failures.Count > 8) ? $"\n\n{failures.Count - 8} more association failure(s) were not shown." : string.Empty);
 			await ShowMessageBoxAsync($"{createdCount} association(s) were created, but {failures.Count} failed.\n\n{displayedFailures}{additionalFailureText}", "Template Editor", MessageBoxButton.OK);
@@ -1282,9 +1296,9 @@ internal static class PlacementEnhancementService
 		}, TaskCreationOptions.None);
 	}
 
-	private static async Task ExecuteSplitAsync(FeatureLayer targetLayer, long targetObjectId, MapPoint splitPoint)
+	private static async Task<bool> ExecuteSplitAsync(FeatureLayer targetLayer, long targetObjectId, MapPoint splitPoint)
 	{
-		await QueuedTask.Run((Action)delegate
+		return await QueuedTask.Run((Func<bool>)delegate
 		{
 			EditOperation val = new EditOperation
 			{
@@ -1293,10 +1307,13 @@ internal static class PlacementEnhancementService
 				ShowProgressor = true
 			};
 			val.Split((Layer)(object)targetLayer, targetObjectId, (Geometry)(object)splitPoint);
-			if (!val.IsEmpty && !val.Execute())
+			if (val.IsEmpty)
+				return false;
+			if (!val.Execute())
 			{
 				throw new InvalidOperationException(string.IsNullOrWhiteSpace(val.ErrorMessage) ? "The line split did not complete." : val.ErrorMessage);
 			}
+			return true;
 		}, TaskCreationOptions.None);
 	}
 
