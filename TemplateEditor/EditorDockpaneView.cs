@@ -208,8 +208,10 @@ public class EditorDockpaneView : UserControl
 		Grid grid2 = new Grid
 		{
 			Margin = sidebar ? new Thickness(0, 0, 0, SidebarFilterGap) : new Thickness(compact ? 8.0 : 12.0, 0.0, 0.0, 0.0),
-			MinWidth = (compact ? 200.0 : 240.0)
+			MinWidth = 0
 		};
+		grid2.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+		grid2.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 		TextBox searchBox = new TextBox
 		{
 			Padding = (compact ? new Thickness(24.0, 3.0, 92.0, 3.0) : new Thickness(28.0, 5.0, 110.0, 5.0)),
@@ -218,11 +220,15 @@ public class EditorDockpaneView : UserControl
 			Foreground = GetPrimaryForegroundBrush()
 		};
 		_searchBox = searchBox;
+		searchBox.SetResourceReference(Control.BorderBrushProperty, "Esri_BorderBrush");
+		searchBox.SetResourceReference(Control.BackgroundProperty, "Esri_ControlBackgroundBrush");
+		searchBox.SetResourceReference(Control.ForegroundProperty, "Esri_TextControlBrush");
 		AutomationProperties.SetName(searchBox, "Search templates");
 		searchBox.SetBinding(TextBox.TextProperty, new Binding("SearchText")
 		{
 			UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged
 		});
+		searchBox.SetBinding(AutomationProperties.HelpTextProperty, new Binding("TemplateCount"));
 		grid2.Children.Add(searchBox);
 		TextBlock element = new TextBlock
 		{
@@ -233,9 +239,11 @@ public class EditorDockpaneView : UserControl
 			IsHitTestVisible = false
 		};
 		grid2.Children.Add(element);
+		element.SetResourceReference(TextBlock.ForegroundProperty, "Esri_TextStyleSubduedBrush");
 		TextBlock placeholder = new TextBlock
 		{
 			Text = "Search templates...",
+			TextTrimming = TextTrimming.CharacterEllipsis,
 			Foreground = GetMutedForegroundBrush(),
 			Margin = new Thickness(compact ? 24.0 : 28.0, 0.0, 0.0, 0.0),
 			VerticalAlignment = VerticalAlignment.Center,
@@ -262,6 +270,7 @@ public class EditorDockpaneView : UserControl
 			UpdatePlaceholderVisibility();
 		};
 		grid2.Children.Add(placeholder);
+		placeholder.SetResourceReference(TextBlock.ForegroundProperty, "Esri_TextStyleSubduedBrush");
 		TextBlock resultCount = new TextBlock
 		{
 			Foreground = GetMutedForegroundBrush(),
@@ -271,7 +280,10 @@ public class EditorDockpaneView : UserControl
 			IsHitTestVisible = false
 		};
 		resultCount.SetBinding(TextBlock.TextProperty, new Binding("TemplateCount"));
+		resultCount.SetResourceReference(TextBlock.ForegroundProperty, "Esri_TextStyleSubduedBrush");
 		grid2.Children.Add(resultCount);
+		grid2.SizeChanged += (_, _) => UpdateSearchLayout();
+		resultCount.SizeChanged += (_, _) => UpdateSearchLayout();
 		Button button = new Button
 		{
 			Content = "×",
@@ -286,6 +298,7 @@ public class EditorDockpaneView : UserControl
 			ToolTip = "Clear search",
 		};
 		AutomationProperties.SetName(button, "Clear template search");
+		button.SetResourceReference(Control.ForegroundProperty, "Esri_TextStyleSubduedBrush");
 		button.Click += (_, _) => searchBox.Focus();
 		button.SetBinding(ButtonBase.CommandProperty, new Binding("ClearSearchCommand"));
 		button.Style = CreateClearSearchButtonStyle();
@@ -307,26 +320,56 @@ public class EditorDockpaneView : UserControl
 		}
 		else
 		{
-			WrapPanel primaryFilters = new WrapPanel { Orientation = Orientation.Horizontal };
-			primaryFilters.Children.Add(CreateRadioButton("All", "ShowAllTemplates", compact));
-			primaryFilters.Children.Add(CreateRadioButton("Groups", "ShowGroupTemplates", compact));
-			primaryFilters.Children.Add(CreateRadioButton("Simple", "ShowSimpleTemplates", compact));
-			WrapPanel savedFilters = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(compact ? 4 : 8, 0, 0, 0) };
-			savedFilters.Children.Add(CreateRadioButton("★ Favourites", "ShowFavouriteTemplates", compact, "Favourites"));
-			savedFilters.Children.Add(CreateRadioButton("◷ Recent", "ShowRecentTemplates", compact, "Recent"));
-			StackPanel filterGroups = new StackPanel { Orientation = Orientation.Horizontal };
-			filterGroups.Children.Add(primaryFilters);
-			filterGroups.Children.Add(savedFilters);
-			DockPanel dockPanel = new DockPanel { LastChildFill = true };
-			DockPanel.SetDock(filterGroups, Dock.Left);
-			dockPanel.Children.Add(filterGroups);
-			dockPanel.Children.Add(grid2);
-			grid.Children.Add(dockPanel);
+			WrapPanel filters = new WrapPanel { Orientation = Orientation.Horizontal };
+			filters.Children.Add(CreateRadioButton("All", "ShowAllTemplates", compact));
+			filters.Children.Add(CreateRadioButton("Groups", "ShowGroupTemplates", compact));
+			filters.Children.Add(CreateRadioButton("Simple", "ShowSimpleTemplates", compact));
+			filters.Children.Add(CreateRadioButton("★ Favourites", "ShowFavouriteTemplates", compact, "Favourites"));
+			filters.Children.Add(CreateRadioButton("◷ Recent", "ShowRecentTemplates", compact, "Recent"));
+			Grid filterLayout = new Grid();
+			filterLayout.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+			filterLayout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+			filterLayout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+			filterLayout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+			filterLayout.Children.Add(filters);
+			Grid.SetColumn(grid2, 1);
+			filterLayout.Children.Add(grid2);
+			filterLayout.SizeChanged += (_, _) => UpdateBottomFilterLayout();
+			grid.Children.Add(filterLayout);
+
+			void UpdateBottomFilterLayout()
+			{
+				bool stacked = filterLayout.ActualWidth < (compact ? 790 : 920);
+				int row = stacked ? 1 : 0;
+				if (Grid.GetRow(grid2) == row && Grid.GetColumn(grid2) == (stacked ? 0 : 1)) return;
+				filterLayout.ColumnDefinitions[0].Width = stacked ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
+				filterLayout.ColumnDefinitions[1].Width = stacked ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
+				Grid.SetRow(grid2, row);
+				Grid.SetColumn(grid2, stacked ? 0 : 1);
+				grid2.Margin = stacked ? new Thickness(0, compact ? 4 : 8, 0, 0) : new Thickness(compact ? 8 : 12, 0, 0, 0);
+			}
 		}
 		return grid;
 		void UpdatePlaceholderVisibility()
 		{
 			placeholder.Visibility = ((!string.IsNullOrWhiteSpace(searchBox.Text) || searchBox.IsKeyboardFocusWithin) ? Visibility.Collapsed : Visibility.Visible);
+		}
+		void UpdateSearchLayout()
+		{
+			bool inlineCount = grid2.ActualWidth >= 470;
+			int countRow = inlineCount ? 0 : 1;
+			if (Grid.GetRow(resultCount) != countRow)
+				Grid.SetRow(resultCount, countRow);
+			Thickness countMargin = inlineCount ? new Thickness(0, 0, 28, 0) : new Thickness(0, 2, 0, 0);
+			if (resultCount.Margin != countMargin)
+				resultCount.Margin = countMargin;
+			double rightPadding = inlineCount ? resultCount.ActualWidth + 34 : 28;
+			Thickness padding = searchBox.Padding;
+			if (Math.Abs(padding.Right - rightPadding) > 0.5)
+				searchBox.Padding = new Thickness(padding.Left, padding.Top, rightPadding, padding.Bottom);
+			Thickness placeholderMargin = new Thickness(compact ? 24 : 28, 0, rightPadding, 0);
+			if (placeholder.Margin != placeholderMargin)
+				placeholder.Margin = placeholderMargin;
 		}
 	}
 
@@ -342,6 +385,8 @@ public class EditorDockpaneView : UserControl
 			MinHeight = 28
 		};
 		footer.SetBinding(FrameworkElement.ToolTipProperty, new Binding("FooterDetailsStatus"));
+		footer.SetResourceReference(Border.BackgroundProperty, "Esri_ControlBackgroundBrush");
+		footer.SetResourceReference(Border.BorderBrushProperty, "Esri_BorderBrush");
 		DockPanel panel = new DockPanel { LastChildFill = true };
 		StackPanel details = new StackPanel
 		{
@@ -374,6 +419,7 @@ public class EditorDockpaneView : UserControl
 			VerticalAlignment = VerticalAlignment.Center
 		};
 		placement.SetBinding(TextBlock.TextProperty, new Binding("PlacementStatus"));
+		placement.SetResourceReference(TextBlock.ForegroundProperty, "Esri_TextControlBrush");
 		placement.SetBinding(FrameworkElement.ToolTipProperty, new Binding("PlacementStatus"));
 		status.Children.Add(placement);
 		panel.Children.Add(status);
@@ -389,6 +435,7 @@ public class EditorDockpaneView : UserControl
 				TextTrimming = TextTrimming.CharacterEllipsis
 			};
 			text.SetBinding(TextBlock.TextProperty, new Binding(bindingPath));
+			text.SetResourceReference(TextBlock.ForegroundProperty, "Esri_TextStyleSubduedBrush");
 			text.SetBinding(FrameworkElement.ToolTipProperty, new Binding(bindingPath));
 			return text;
 		}
@@ -409,6 +456,7 @@ public class EditorDockpaneView : UserControl
 			IsHitTestVisible = false
 		};
 		emptyState.SetBinding(TextBlock.TextProperty, new Binding("EmptyStateMessage"));
+		emptyState.SetResourceReference(TextBlock.ForegroundProperty, "Esri_TextStyleSubduedBrush");
 		emptyState.SetBinding(UIElement.VisibilityProperty, new Binding("HasTemplates") { Converter = new InverseBooleanToVisibilityConverter() });
 		host.Children.Add(emptyState);
 		return host;
@@ -427,6 +475,9 @@ public class EditorDockpaneView : UserControl
 			ItemContainerStyle = CreateTemplateListItemStyle(compact),
 			AlternationCount = 2
 		};
+		listViewUnits.SetResourceReference(Control.ForegroundProperty, "Esri_TextControlBrush");
+		listViewUnits.SetResourceReference(Control.BorderBrushProperty, "Esri_BorderBrush");
+		AutomationProperties.SetName(listViewUnits, "Templates");
 		ScrollViewer.SetHorizontalScrollBarVisibility((DependencyObject)(object)listViewUnits, sidebar ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto);
 		ScrollViewer.SetVerticalScrollBarVisibility((DependencyObject)(object)listViewUnits, ScrollBarVisibility.Auto);
 		ScrollViewer.SetCanContentScroll((DependencyObject)(object)listViewUnits, canContentScroll: true);
@@ -992,13 +1043,11 @@ public class EditorDockpaneView : UserControl
 			HorizontalContentAlignment = HorizontalAlignment.Left,
 			Padding = new Thickness(0.0),
 			Margin = new Thickness(0.0),
-			Background = Brushes.Transparent,
-			BorderBrush = Brushes.Transparent,
-			BorderThickness = new Thickness(0.0),
 			Foreground = GetTableHeaderForeground(),
 			Style = CreateHeaderButtonStyle()
 		};
 		AutomationProperties.SetName(button, "Sort by " + text);
+		button.SetResourceReference(Control.ForegroundProperty, "Esri_TextControlBrush");
 		button.SetBinding(ButtonBase.CommandProperty, new Binding("SortCommand"));
 		return button;
 	}
@@ -1036,7 +1085,7 @@ public class EditorDockpaneView : UserControl
 	private static Style CreateTemplateListItemStyle(bool compact)
 	{
 		Style style = new Style(typeof(ListViewItem));
-		style.Setters.Add(new Setter(Control.ForegroundProperty, GetPrimaryForegroundBrush()));
+		style.Setters.Add(new Setter(Control.ForegroundProperty, new DynamicResourceExtension("Esri_TextControlBrush")));
 		style.Setters.Add(new Setter(Control.BackgroundProperty, Brushes.Transparent));
 		style.Setters.Add(new Setter(Control.BorderBrushProperty, Brushes.Transparent));
 		style.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(0.0)));
@@ -1107,6 +1156,10 @@ public class EditorDockpaneView : UserControl
 		};
 		multiTrigger.Setters.Add(new Setter(Control.BackgroundProperty, ((int)FrameworkApplication.ApplicationTheme == 1) ? new SolidColorBrush(Color.FromRgb(28, 86, 132)) : new SolidColorBrush(Color.FromRgb(198, 224, 248))));
 		style.Triggers.Add(multiTrigger);
+		Trigger focusTrigger = new Trigger { Property = UIElement.IsKeyboardFocusWithinProperty, Value = true };
+		focusTrigger.Setters.Add(new Setter(Control.BorderBrushProperty, new DynamicResourceExtension(SystemColors.HighlightBrushKey)));
+		focusTrigger.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(1)));
+		style.Triggers.Add(focusTrigger);
 		return style;
 	}
 
@@ -1118,11 +1171,19 @@ public class EditorDockpaneView : UserControl
 		style.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(0.0)));
 		style.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(0.0)));
 		ControlTemplate controlTemplate = new ControlTemplate(typeof(Button));
-		FrameworkElementFactory frameworkElementFactory = new FrameworkElementFactory(typeof(ContentPresenter));
-		frameworkElementFactory.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Left);
-		frameworkElementFactory.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+		FrameworkElementFactory frameworkElementFactory = new FrameworkElementFactory(typeof(Border));
+		frameworkElementFactory.SetBinding(Border.BorderBrushProperty, new Binding("BorderBrush") { RelativeSource = RelativeSource.TemplatedParent });
+		frameworkElementFactory.SetBinding(Border.BorderThicknessProperty, new Binding("BorderThickness") { RelativeSource = RelativeSource.TemplatedParent });
+		FrameworkElementFactory content = new FrameworkElementFactory(typeof(ContentPresenter));
+		content.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Left);
+		content.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+		frameworkElementFactory.AppendChild(content);
 		controlTemplate.VisualTree = frameworkElementFactory;
 		style.Setters.Add(new Setter(Control.TemplateProperty, controlTemplate));
+		Trigger focusTrigger = new Trigger { Property = UIElement.IsKeyboardFocusedProperty, Value = true };
+		focusTrigger.Setters.Add(new Setter(Control.BorderBrushProperty, new DynamicResourceExtension(SystemColors.HighlightBrushKey)));
+		focusTrigger.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(1)));
+		style.Triggers.Add(focusTrigger);
 		return style;
 	}
 
@@ -1166,9 +1227,10 @@ public class EditorDockpaneView : UserControl
 			GroupName = "TemplateView",
 			Margin = new Thickness(0, 0, compact ? 4 : 6, 0),
 			Padding = (compact ? new Thickness(8.0, 3.0, 8.0, 3.0) : new Thickness(10.0, 4.0, 10.0, 4.0)),
-			Foreground = GetPrimaryForegroundBrush(),
 			Style = CreateSegmentedRadioButtonStyle()
 		};
+		radioButton.SetResourceReference(Control.ForegroundProperty, "Esri_TextControlBrush");
+		AutomationProperties.SetName(radioButton, viewKey ?? text);
 		radioButton.Checked += OnTemplateViewChecked;
 		radioButton.SetBinding(ToggleButton.IsCheckedProperty, new Binding(bindingPath)
 		{
@@ -1180,8 +1242,8 @@ public class EditorDockpaneView : UserControl
 	private static Style CreateSegmentedRadioButtonStyle()
 	{
 		Style style = new Style(typeof(RadioButton));
-		style.Setters.Add(new Setter(Control.BackgroundProperty, GetPanelBackgroundBrush()));
-		style.Setters.Add(new Setter(Control.BorderBrushProperty, GetSubtleBorderBrush()));
+		style.Setters.Add(new Setter(Control.BackgroundProperty, new DynamicResourceExtension("Esri_ControlBackgroundBrush")));
+		style.Setters.Add(new Setter(Control.BorderBrushProperty, new DynamicResourceExtension("Esri_BorderBrush")));
 		style.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(1.0)));
 		ControlTemplate controlTemplate = new ControlTemplate(typeof(RadioButton));
 		FrameworkElementFactory frameworkElementFactory = new FrameworkElementFactory(typeof(Border));
@@ -1216,6 +1278,10 @@ public class EditorDockpaneView : UserControl
 		trigger.Setters.Add(new Setter(Control.BackgroundProperty, ((int)FrameworkApplication.ApplicationTheme == 1) ? new SolidColorBrush(Color.FromRgb(35, 82, 130)) : new SolidColorBrush(Color.FromRgb(214, 234, 252))));
 		trigger.Setters.Add(new Setter(Control.BorderBrushProperty, new SolidColorBrush(Color.FromRgb(51, 153, byte.MaxValue))));
 		style.Triggers.Add(trigger);
+		Trigger focusTrigger = new Trigger { Property = UIElement.IsKeyboardFocusedProperty, Value = true };
+		focusTrigger.Setters.Add(new Setter(Control.BorderBrushProperty, new DynamicResourceExtension(SystemColors.HighlightBrushKey)));
+		focusTrigger.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(2)));
+		style.Triggers.Add(focusTrigger);
 		return style;
 	}
 }
