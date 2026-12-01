@@ -496,7 +496,7 @@ public class EditorDockpaneView : UserControl
 		_nameColumn = new GridViewColumn
 		{
 			Header = CreateSortableHeader(sidebar ? "Template details" : "Name", "Name"),
-			CellTemplate = CreateNameCellTemplate(sidebar),
+			CellTemplate = CreateNameCellTemplate(sidebar, compact),
 			Width = 220.0
 		};
 		_typeColumn = new GridViewColumn
@@ -842,7 +842,7 @@ public class EditorDockpaneView : UserControl
 		};
 	}
 
-	private DataTemplate CreateNameCellTemplate(bool sidebar = false)
+	private DataTemplate CreateNameCellTemplate(bool sidebar, bool compact)
 	{
 		FrameworkElementFactory frameworkElementFactory = new FrameworkElementFactory(typeof(DockPanel));
 		frameworkElementFactory.SetValue(FrameworkElement.MarginProperty, new Thickness(0.0, 0.0, 12.0, 0.0));
@@ -850,10 +850,10 @@ public class EditorDockpaneView : UserControl
 		frameworkElementFactory.SetValue(DockPanel.LastChildFillProperty, true);
 		FrameworkElementFactory frameworkElementFactory2 = new FrameworkElementFactory(typeof(Button));
 		frameworkElementFactory2.SetValue(FrameworkElement.MinWidthProperty, 0.0);
-		frameworkElementFactory2.SetValue(FrameworkElement.WidthProperty, 16.0);
+		frameworkElementFactory2.SetValue(FrameworkElement.WidthProperty, sidebar ? 22.0 : 16.0);
 		frameworkElementFactory2.SetValue(FrameworkElement.HeightProperty, 22.0);
-		frameworkElementFactory2.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
-		frameworkElementFactory2.SetValue(FrameworkElement.MarginProperty, new Thickness(0, 0, 2, 0));
+		frameworkElementFactory2.SetValue(FrameworkElement.VerticalAlignmentProperty, sidebar ? VerticalAlignment.Top : VerticalAlignment.Center);
+		frameworkElementFactory2.SetValue(FrameworkElement.MarginProperty, new Thickness(0, 0, sidebar ? 4 : 2, 0));
 		frameworkElementFactory2.SetValue(Control.PaddingProperty, new Thickness(0.0));
 		frameworkElementFactory2.SetValue(FrameworkElement.StyleProperty, CreateGroupToggleButtonStyle());
 		frameworkElementFactory2.SetValue(FrameworkElement.TagProperty, "GroupToggle");
@@ -869,21 +869,21 @@ public class EditorDockpaneView : UserControl
 		{
 			frameworkElementFactory3 = new FrameworkElementFactory(typeof(StackPanel));
 			frameworkElementFactory3.SetBinding(FrameworkElement.MarginProperty, new Binding("IsIndentedChild") { Converter = new ChildRowIndentConverter() });
-			FrameworkElementFactory name = CreateHighlightedTextFactory("DisplayName");
+			frameworkElementFactory3.SetBinding(FrameworkElement.ToolTipProperty, new Binding("FullDetails"));
+			FrameworkElementFactory name = CreateHighlightedTextFactory(compact ? "CompactDisplayName" : "DisplayName");
 			name.SetValue(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis);
 			name.SetValue(TextBlock.FontWeightProperty, FontWeights.SemiBold);
+			name.SetBinding(FrameworkElement.ToolTipProperty, new Binding("FullDetails"));
 			frameworkElementFactory3.AppendChild(name);
-			FrameworkElementFactory type = new FrameworkElementFactory(typeof(TextBlock));
-			type.SetBinding(TextBlock.TextProperty, new Binding("TemplateType"));
-			type.SetValue(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis);
-			type.SetValue(UIElement.OpacityProperty, 0.78);
-			frameworkElementFactory3.AppendChild(type);
-			FrameworkElementFactory description = new FrameworkElementFactory(typeof(TextBlock));
-			description.SetBinding(TextBlock.TextProperty, new Binding("Description"));
-			description.SetBinding(FrameworkElement.ToolTipProperty, new Binding("Description"));
-			description.SetValue(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis);
-			description.SetValue(UIElement.OpacityProperty, 0.68);
-			frameworkElementFactory3.AppendChild(description);
+			if (!compact)
+			{
+				FrameworkElementFactory details = new FrameworkElementFactory(typeof(TextBlock));
+				details.SetBinding(TextBlock.TextProperty, new Binding("SidebarDetails"));
+				details.SetBinding(FrameworkElement.ToolTipProperty, new Binding("FullDetails"));
+				details.SetValue(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis);
+				details.SetValue(UIElement.OpacityProperty, 0.78);
+				frameworkElementFactory3.AppendChild(details);
+			}
 		}
 		else
 		{
