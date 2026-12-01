@@ -73,11 +73,17 @@ internal sealed class SearchHighlightTextBlock : TextBlock
 			{
 				base.Inlines.Add(new Run(text.Substring(num, item.Start - num)));
 			}
-			base.Inlines.Add(new Run(text.Substring(item.Start, item.Length))
+			Run match = new Run(text.Substring(item.Start, item.Length));
+			if (SystemParameters.HighContrast)
 			{
-				Background = new SolidColorBrush(Color.FromArgb(77, 0, 120, 240)),
-				Foreground = base.Foreground
-			});
+				match.Background = SystemColors.WindowTextBrush;
+				match.Foreground = SystemColors.WindowBrush;
+			}
+			else
+			{
+				match.Background = new SolidColorBrush(Color.FromArgb(77, 0, 120, 240));
+			}
+			base.Inlines.Add(match);
 			num = item.Start + item.Length;
 		}
 		if (num < text.Length)

@@ -377,8 +377,17 @@ public class EditorDockpaneView : UserControl
 			ItemContainerStyle = CreateTemplateListItemStyle(compact),
 			AlternationCount = 2
 		};
-		listViewUnits.SetResourceReference(Control.ForegroundProperty, "Esri_TextControlBrush");
-		listViewUnits.SetResourceReference(Control.BorderBrushProperty, "Esri_BorderBrush");
+		if (IsHighContrastTheme)
+		{
+			listViewUnits.SetResourceReference(Control.BackgroundProperty, SystemColors.WindowBrushKey);
+			listViewUnits.SetResourceReference(Control.ForegroundProperty, SystemColors.WindowTextBrushKey);
+			listViewUnits.SetResourceReference(Control.BorderBrushProperty, SystemColors.WindowTextBrushKey);
+		}
+		else
+		{
+			listViewUnits.SetResourceReference(Control.ForegroundProperty, "Esri_TextControlBrush");
+			listViewUnits.SetResourceReference(Control.BorderBrushProperty, "Esri_BorderBrush");
+		}
 		AutomationProperties.SetName(listViewUnits, "Templates");
 		ScrollViewer.SetHorizontalScrollBarVisibility((DependencyObject)(object)listViewUnits, sidebar ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto);
 		ScrollViewer.SetVerticalScrollBarVisibility((DependencyObject)(object)listViewUnits, ScrollBarVisibility.Auto);
@@ -1006,10 +1015,13 @@ public class EditorDockpaneView : UserControl
 		return ((int)FrameworkApplication.ApplicationTheme == 1) ? new SolidColorBrush(Color.FromRgb(86, 86, 86)) : new SolidColorBrush(Color.FromRgb(196, 196, 196));
 	}
 
+	private static bool IsHighContrastTheme => SystemParameters.HighContrast || FrameworkApplication.ApplicationTheme == ApplicationTheme.HighContrast;
+
 	private static Style CreateTemplateListItemStyle(bool compact)
 	{
+		bool highContrast = IsHighContrastTheme;
 		Style style = new Style(typeof(ListViewItem));
-		style.Setters.Add(new Setter(Control.ForegroundProperty, new DynamicResourceExtension("Esri_TextControlBrush")));
+		style.Setters.Add(new Setter(Control.ForegroundProperty, new DynamicResourceExtension(highContrast ? SystemColors.WindowTextBrushKey : "Esri_TextControlBrush")));
 		style.Setters.Add(new Setter(Control.BackgroundProperty, Brushes.Transparent));
 		style.Setters.Add(new Setter(Control.BorderBrushProperty, Brushes.Transparent));
 		style.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(0.0)));
@@ -1048,42 +1060,36 @@ public class EditorDockpaneView : UserControl
 			Property = UIElement.IsMouseOverProperty,
 			Value = true
 		};
-		trigger.Setters.Add(new Setter(Control.BackgroundProperty, ((int)FrameworkApplication.ApplicationTheme == 1) ? new SolidColorBrush(Color.FromRgb(40, 48, 56)) : new SolidColorBrush(Color.FromRgb(232, 242, 252))));
-		style.Triggers.Add(trigger);
 		Trigger alternatingRowTrigger = new Trigger
 		{
 			Property = ItemsControl.AlternationIndexProperty,
 			Value = 1
 		};
-		alternatingRowTrigger.Setters.Add(new Setter(Control.BackgroundProperty,
-			((int)FrameworkApplication.ApplicationTheme == 1)
-				? new SolidColorBrush(Color.FromRgb(33, 33, 33))
-				: new SolidColorBrush(Color.FromRgb(248, 250, 252))));
-		style.Triggers.Insert(0, alternatingRowTrigger);
+		alternatingRowTrigger.Setters.Add(new Setter(Control.BackgroundProperty, new DynamicResourceExtension(highContrast ? SystemColors.WindowBrushKey : "Esri_ControlBackgroundBrush")));
+		style.Triggers.Add(alternatingRowTrigger);
+		trigger.Setters.Add(new Setter(Control.BackgroundProperty, new DynamicResourceExtension(highContrast ? SystemColors.HighlightBrushKey : "Esri_BackgroundHoverSelectedBrush")));
+		if (highContrast)
+			trigger.Setters.Add(new Setter(Control.ForegroundProperty, new DynamicResourceExtension(SystemColors.HighlightTextBrushKey)));
+		style.Triggers.Add(trigger);
 		Trigger trigger2 = new Trigger
 		{
 			Property = ListBoxItem.IsSelectedProperty,
 			Value = true
 		};
-		trigger2.Setters.Add(new Setter(Control.BackgroundProperty, ((int)FrameworkApplication.ApplicationTheme == 1) ? new SolidColorBrush(Color.FromRgb(24, 74, 116)) : new SolidColorBrush(Color.FromRgb(210, 231, 250))));
-		trigger2.Setters.Add(new Setter(Control.BorderBrushProperty, new SolidColorBrush(Color.FromRgb(51, 153, byte.MaxValue))));
+		trigger2.Setters.Add(new Setter(Control.BackgroundProperty, new DynamicResourceExtension(highContrast ? SystemColors.HighlightBrushKey : "Esri_BackgroundHoverSelectedBrush")));
+		trigger2.Setters.Add(new Setter(Control.BorderBrushProperty, new DynamicResourceExtension(highContrast ? SystemColors.HighlightTextBrushKey : SystemColors.HighlightBrushKey)));
 		trigger2.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(3.0, 0.0, 0.0, 0.0)));
-		trigger2.Setters.Add(new Setter(Control.ForegroundProperty, ((int)FrameworkApplication.ApplicationTheme == 1) ? Brushes.White : Brushes.Black));
+		trigger2.Setters.Add(new Setter(Control.ForegroundProperty, new DynamicResourceExtension(highContrast ? SystemColors.HighlightTextBrushKey : "Esri_TextControlBrush")));
 		style.Triggers.Add(trigger2);
-		MultiTrigger multiTrigger = new MultiTrigger
-		{
-			Conditions =
-			{
-				new Condition(ListBoxItem.IsSelectedProperty, true),
-				new Condition(UIElement.IsMouseOverProperty, true)
-			}
-		};
-		multiTrigger.Setters.Add(new Setter(Control.BackgroundProperty, ((int)FrameworkApplication.ApplicationTheme == 1) ? new SolidColorBrush(Color.FromRgb(28, 86, 132)) : new SolidColorBrush(Color.FromRgb(198, 224, 248))));
-		style.Triggers.Add(multiTrigger);
 		Trigger focusTrigger = new Trigger { Property = UIElement.IsKeyboardFocusWithinProperty, Value = true };
 		focusTrigger.Setters.Add(new Setter(Control.BorderBrushProperty, new DynamicResourceExtension(SystemColors.HighlightBrushKey)));
 		focusTrigger.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(1)));
 		style.Triggers.Add(focusTrigger);
+		MultiTrigger selectedFocus = new MultiTrigger();
+		selectedFocus.Conditions.Add(new Condition(ListBoxItem.IsSelectedProperty, true));
+		selectedFocus.Conditions.Add(new Condition(UIElement.IsKeyboardFocusWithinProperty, true));
+		selectedFocus.Setters.Add(new Setter(Control.BorderBrushProperty, new DynamicResourceExtension(highContrast ? SystemColors.HighlightTextBrushKey : "Esri_TextControlBrush")));
+		style.Triggers.Add(selectedFocus);
 		return style;
 	}
 
@@ -1153,7 +1159,6 @@ public class EditorDockpaneView : UserControl
 			Padding = (compact ? new Thickness(8.0, 3.0, 8.0, 3.0) : new Thickness(10.0, 4.0, 10.0, 4.0)),
 			Style = CreateSegmentedRadioButtonStyle()
 		};
-		radioButton.SetResourceReference(Control.ForegroundProperty, "Esri_TextControlBrush");
 		AutomationProperties.SetName(radioButton, viewKey ?? text);
 		radioButton.Checked += OnTemplateViewChecked;
 		radioButton.SetBinding(ToggleButton.IsCheckedProperty, new Binding(bindingPath)
@@ -1165,9 +1170,11 @@ public class EditorDockpaneView : UserControl
 
 	private static Style CreateSegmentedRadioButtonStyle()
 	{
+		bool highContrast = IsHighContrastTheme;
 		Style style = new Style(typeof(RadioButton));
-		style.Setters.Add(new Setter(Control.BackgroundProperty, new DynamicResourceExtension("Esri_ControlBackgroundBrush")));
-		style.Setters.Add(new Setter(Control.BorderBrushProperty, new DynamicResourceExtension("Esri_BorderBrush")));
+		style.Setters.Add(new Setter(Control.ForegroundProperty, new DynamicResourceExtension(highContrast ? SystemColors.WindowTextBrushKey : "Esri_TextControlBrush")));
+		style.Setters.Add(new Setter(Control.BackgroundProperty, new DynamicResourceExtension(highContrast ? SystemColors.WindowBrushKey : "Esri_ControlBackgroundBrush")));
+		style.Setters.Add(new Setter(Control.BorderBrushProperty, new DynamicResourceExtension(highContrast ? SystemColors.WindowTextBrushKey : "Esri_BorderBrush")));
 		style.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(1.0)));
 		ControlTemplate controlTemplate = new ControlTemplate(typeof(RadioButton));
 		FrameworkElementFactory frameworkElementFactory = new FrameworkElementFactory(typeof(Border));
@@ -1194,18 +1201,32 @@ public class EditorDockpaneView : UserControl
 		frameworkElementFactory.AppendChild(frameworkElementFactory2);
 		controlTemplate.VisualTree = frameworkElementFactory;
 		style.Setters.Add(new Setter(Control.TemplateProperty, controlTemplate));
+		Trigger hover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
+		hover.Setters.Add(new Setter(Control.BackgroundProperty, new DynamicResourceExtension(highContrast ? SystemColors.HighlightBrushKey : "Esri_BackgroundHoverSelectedBrush")));
+		if (highContrast)
+			hover.Setters.Add(new Setter(Control.ForegroundProperty, new DynamicResourceExtension(SystemColors.HighlightTextBrushKey)));
+		style.Triggers.Add(hover);
 		Trigger trigger = new Trigger
 		{
 			Property = ToggleButton.IsCheckedProperty,
 			Value = true
 		};
-		trigger.Setters.Add(new Setter(Control.BackgroundProperty, ((int)FrameworkApplication.ApplicationTheme == 1) ? new SolidColorBrush(Color.FromRgb(35, 82, 130)) : new SolidColorBrush(Color.FromRgb(214, 234, 252))));
-		trigger.Setters.Add(new Setter(Control.BorderBrushProperty, new SolidColorBrush(Color.FromRgb(51, 153, byte.MaxValue))));
+		trigger.Setters.Add(new Setter(Control.BackgroundProperty, new DynamicResourceExtension(highContrast ? SystemColors.HighlightBrushKey : "Esri_BackgroundHoverSelectedBrush")));
+		trigger.Setters.Add(new Setter(Control.ForegroundProperty, new DynamicResourceExtension(highContrast ? SystemColors.HighlightTextBrushKey : "Esri_TextControlBrush")));
+		trigger.Setters.Add(new Setter(Control.BorderBrushProperty, new DynamicResourceExtension(highContrast ? SystemColors.HighlightTextBrushKey : SystemColors.HighlightBrushKey)));
 		style.Triggers.Add(trigger);
 		Trigger focusTrigger = new Trigger { Property = UIElement.IsKeyboardFocusedProperty, Value = true };
 		focusTrigger.Setters.Add(new Setter(Control.BorderBrushProperty, new DynamicResourceExtension(SystemColors.HighlightBrushKey)));
 		focusTrigger.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(2)));
 		style.Triggers.Add(focusTrigger);
+		if (highContrast)
+		{
+			MultiTrigger selectedFocus = new MultiTrigger();
+			selectedFocus.Conditions.Add(new Condition(ToggleButton.IsCheckedProperty, true));
+			selectedFocus.Conditions.Add(new Condition(UIElement.IsKeyboardFocusedProperty, true));
+			selectedFocus.Setters.Add(new Setter(Control.BorderBrushProperty, new DynamicResourceExtension(SystemColors.HighlightTextBrushKey)));
+			style.Triggers.Add(selectedFocus);
+		}
 		return style;
 	}
 }
