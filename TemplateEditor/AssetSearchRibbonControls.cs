@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -47,6 +48,7 @@ internal sealed class AssetSearchInputView : UserControl
 	private int _searchVersion;
 	private string _lastSearchKey;
 	private DateTime _lastSearchStarted;
+	private CancellationTokenSource _searchCancellation;
 
 	public AssetSearchInputView(Action<IReadOnlyList<AssetSearchResultCard>> showResults = null)
 	{
@@ -137,6 +139,8 @@ internal sealed class AssetSearchInputView : UserControl
 
 	internal void ResetSearch()
 	{
+		_searchCancellation?.Cancel();
+		_searchCancellation = null;
 		_searchVersion++;
 		_searching = false;
 		_lastSearchKey = null;
@@ -172,12 +176,15 @@ internal sealed class AssetSearchInputView : UserControl
 		if (_field.SelectedItem is not AssetSearchField field)
 			return;
 		string searchKey = field.FieldName + "\n" + value;
-		if (_searching || string.IsNullOrEmpty(value) ||
+		if ((_searching && searchKey == _lastSearchKey) || string.IsNullOrEmpty(value) ||
 			(searchKey == _lastSearchKey && DateTime.UtcNow - _lastSearchStarted < TimeSpan.FromMilliseconds(500)))
 		{
 			return;
 		}
 
+		_searchCancellation?.Cancel();
+		var cancellation = new CancellationTokenSource();
+		_searchCancellation = cancellation;
 		_searching = true;
 		int searchVersion = ++_searchVersion;
 		_lastSearchKey = searchKey;
@@ -185,7 +192,8 @@ internal sealed class AssetSearchInputView : UserControl
 		ShowStatus("Searching", "Checking live layers and tables...");
 		try
 		{
-			AssetSearchResult result = await AssetSearchService.SearchAsync(field.FieldName, value, field.Contains);
+			AssetSearchResult result = await AssetSearchService.SearchAsync(field.FieldName, value, field.Contains,
+				cancellation.Token);
 			if (searchVersion != _searchVersion)
 			{
 				return;
@@ -207,6 +215,10 @@ internal sealed class AssetSearchInputView : UserControl
 			DialogService.ShowToast(message, "Find Asset", result.FailedTables > 0 ? FeedbackSeverity.Warning
 				: result.MatchCount == 0 ? FeedbackSeverity.Info : FeedbackSeverity.Success);
 		}
+		catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+		{
+			// Clearing or replacing a search needs no error notification.
+		}
 		catch (Exception ex)
 		{
 			if (searchVersion != _searchVersion)
@@ -222,7 +234,9 @@ internal sealed class AssetSearchInputView : UserControl
 			if (searchVersion == _searchVersion)
 			{
 				_searching = false;
+				_searchCancellation = null;
 			}
+			cancellation.Dispose();
 		}
 	}
 }

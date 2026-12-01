@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using ArcGIS.Core.Data;
 using ArcGIS.Desktop.Framework.Threading.Tasks;
@@ -55,10 +56,12 @@ internal static class AssetSearchService
 		}
 	}
 
-	internal static Task<AssetSearchResult> SearchAsync(string fieldName, string value, bool contains)
+	internal static Task<AssetSearchResult> SearchAsync(string fieldName, string value, bool contains,
+		CancellationToken cancellationToken = default)
 	{
 		return QueuedTask.Run(() =>
 		{
+			cancellationToken.ThrowIfCancellationRequested();
 			Map map = MapView.Active?.Map;
 			if (map == null)
 			{
@@ -75,6 +78,7 @@ internal static class AssetSearchService
 					.Cast<MapMember>());
 			foreach (MapMember member in members)
 			{
+				cancellationToken.ThrowIfCancellationRequested();
 				if (matchCount == MaxMatches)
 				{
 					limitReached = true;
@@ -102,6 +106,7 @@ internal static class AssetSearchService
 					using RowCursor cursor = displayTable.Search(new QueryFilter
 					{
 						WhereClause = whereClause,
+						RowCount = MaxMatches - matchCount + 1,
 						SubFields = string.Equals(objectIdField, field.Name, StringComparison.OrdinalIgnoreCase)
 							? objectIdField : objectIdField + "," + field.Name
 					});
@@ -111,6 +116,7 @@ internal static class AssetSearchService
 					}
 					while (cursor.MoveNext())
 					{
+						cancellationToken.ThrowIfCancellationRequested();
 						using Row row = cursor.Current;
 						if (matchCount == MaxMatches)
 						{
@@ -121,6 +127,10 @@ internal static class AssetSearchService
 						matches.Add(new AssetSearchMatch(map, member, row.GetObjectID(), matchedValue));
 						matchCount++;
 					}
+				}
+				catch (OperationCanceledException)
+				{
+					throw;
 				}
 				catch (Exception ex)
 				{
