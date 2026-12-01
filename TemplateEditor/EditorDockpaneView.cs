@@ -210,6 +210,9 @@ public class EditorDockpaneView : UserControl
 			Margin = sidebar ? new Thickness(0, 0, 0, SidebarFilterGap) : new Thickness(compact ? 8.0 : 12.0, 0.0, 0.0, 0.0),
 			MinWidth = 0
 		};
+		grid2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+		grid2.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+		grid2.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 		TextBox searchBox = new TextBox
 		{
 			Padding = (compact ? new Thickness(24.0, 3.0, 92.0, 3.0) : new Thickness(28.0, 5.0, 110.0, 5.0)),
@@ -227,6 +230,7 @@ public class EditorDockpaneView : UserControl
 			UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged
 		});
 		searchBox.SetBinding(AutomationProperties.HelpTextProperty, new Binding("TemplateCount"));
+		Grid.SetColumnSpan(searchBox, 3);
 		grid2.Children.Add(searchBox);
 		TextBlock element = new TextBlock
 		{
@@ -272,19 +276,20 @@ public class EditorDockpaneView : UserControl
 		TextBlock resultCount = new TextBlock
 		{
 			Foreground = GetMutedForegroundBrush(),
-			Margin = new Thickness(0, 0, 28, 0),
+			Margin = new Thickness(0, 0, 6, 0),
 			HorizontalAlignment = HorizontalAlignment.Right,
 			VerticalAlignment = VerticalAlignment.Center,
 			IsHitTestVisible = false
 		};
 		resultCount.SetBinding(TextBlock.TextProperty, new Binding("TemplateCount"));
 		resultCount.SetResourceReference(TextBlock.ForegroundProperty, "Esri_TextStyleSubduedBrush");
+		Grid.SetColumn(resultCount, 1);
 		grid2.Children.Add(resultCount);
-		grid2.SizeChanged += (_, _) => UpdateSearchLayout();
-		resultCount.SizeChanged += (_, _) => UpdateSearchLayout();
 		Button button = new Button
 		{
 			Content = "×",
+			MinWidth = 0,
+			MinHeight = 0,
 			Width = 18.0,
 			Height = 18.0,
 			Margin = new Thickness(0.0, 0.0, 4.0, 0.0),
@@ -300,7 +305,12 @@ public class EditorDockpaneView : UserControl
 		button.Click += (_, _) => searchBox.Focus();
 		button.SetBinding(ButtonBase.CommandProperty, new Binding("ClearSearchCommand"));
 		button.Style = CreateClearSearchButtonStyle();
+		Grid.SetColumn(button, 2);
 		grid2.Children.Add(button);
+		grid2.SizeChanged += (_, _) => UpdateSearchLayout();
+		resultCount.SizeChanged += (_, _) => UpdateSearchLayout();
+		button.IsVisibleChanged += (_, _) => UpdateSearchLayout();
+		button.SizeChanged += (_, _) => UpdateSearchLayout();
 		if (sidebar)
 		{
 			StackPanel panel = new StackPanel();
@@ -354,7 +364,8 @@ public class EditorDockpaneView : UserControl
 		}
 		void UpdateSearchLayout()
 		{
-			double rightPadding = resultCount.ActualWidth + 34;
+			double clearWidth = button.IsVisible ? button.ActualWidth + button.Margin.Right : 0;
+			double rightPadding = resultCount.ActualWidth + resultCount.Margin.Right + clearWidth + 8;
 			Thickness padding = searchBox.Padding;
 			if (Math.Abs(padding.Right - rightPadding) > 0.5)
 				searchBox.Padding = new Thickness(padding.Left, padding.Top, rightPadding, padding.Bottom);
