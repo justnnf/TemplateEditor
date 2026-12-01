@@ -42,6 +42,7 @@ public class EditorDockpaneView : UserControl
 	private static readonly IValueConverter StatusBrush = new StatusBrushConverter();
 
 	internal ListView listViewUnits;
+	private TextBox _searchBox;
 
 	private GridViewColumn _nameColumn;
 
@@ -216,6 +217,7 @@ public class EditorDockpaneView : UserControl
 			Background = GetPanelBackgroundBrush(),
 			Foreground = GetPrimaryForegroundBrush()
 		};
+		_searchBox = searchBox;
 		searchBox.SetBinding(TextBox.TextProperty, new Binding("SearchText")
 		{
 			UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged
@@ -562,6 +564,7 @@ public class EditorDockpaneView : UserControl
 		if (!(listViewItem?.DataContext is DisplayTemplate displayTemplate))
 		{
 			_contextMenuTarget = null;
+			e.Handled = true;
 			return;
 		}
 		_contextMenuTarget = displayTemplate;
@@ -588,15 +591,17 @@ public class EditorDockpaneView : UserControl
 		{
 			val = GetParentObject(val);
 		}
-		if (val is ListViewItem { DataContext: DisplayTemplate dataContext })
-		{
-			_contextMenuTarget = dataContext;
-		}
+		ListViewItem row = val as ListViewItem;
+		if (row == null && Keyboard.FocusedElement is DependencyObject focused)
+			row = ItemsControl.ContainerFromElement(listViewUnits, focused) as ListViewItem;
+		row ??= listViewUnits.ItemContainerGenerator.ContainerFromItem(listViewUnits.SelectedItem) as ListViewItem;
+		_contextMenuTarget = row?.DataContext as DisplayTemplate;
 		if (_contextMenuTarget == null)
 		{
 			e.Handled = true;
 			return;
 		}
+		_itemContextMenu.PlacementTarget = row;
 		UpdateFavouriteMenuItem(_contextMenuTarget);
 		UpdateContinuousPlacementMenuItem();
 		UpdateMirrorPlacementMenuItems();
@@ -791,6 +796,17 @@ public class EditorDockpaneView : UserControl
 	{
 		if (base.DataContext is EditorDockpaneViewModel editorDockpaneViewModel)
 		{
+			if (_searchBox?.IsKeyboardFocusWithin == true)
+			{
+				if (e.Key == Key.Escape && !string.IsNullOrEmpty(editorDockpaneViewModel.SearchText))
+				{
+					editorDockpaneViewModel.ClearSearchCommand.Execute(null);
+					e.Handled = true;
+				}
+				return;
+			}
+			if (listViewUnits?.IsKeyboardFocusWithin != true)
+				return;
 			if (e.Key == Key.Enter && !IsKeyboardFocusOnAction() && editorDockpaneViewModel.ActivateSelectedTemplateCommand.CanExecute(null))
 			{
 				editorDockpaneViewModel.ActivateSelectedTemplateCommand.Execute(null);
