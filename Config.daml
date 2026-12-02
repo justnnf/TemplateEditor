@@ -98,7 +98,13 @@
   </modules>
   <propertySheets>
     <updateSheet refID="esri_core_optionsPropertySheet">
-      <insertPage id="TemplateEditor_PlacementTestOptions" caption="Template Editor" className="TemplateEditor.PlacementTestOptionsPage" group="Application">
+      <insertPage id="TemplateEditor_AppearanceOptions" caption="Appearance &amp; feedback" className="TemplateEditor.AppearanceOptionsPage" group="Template Editor">
+        <content className="TemplateEditor.AppearanceOptionsView" />
+      </insertPage>
+      <insertPage id="TemplateEditor_FindAssetOptions" caption="Find Asset" className="TemplateEditor.FindAssetOptionsPage" group="Template Editor">
+        <content className="TemplateEditor.FindAssetOptionsView" />
+      </insertPage>
+      <insertPage id="TemplateEditor_PlacementTestOptions" caption="Advanced" className="TemplateEditor.PlacementTestOptionsPage" group="Template Editor">
         <content className="TemplateEditor.PlacementTestOptionsView" />
       </insertPage>
     </updateSheet>

@@ -341,7 +341,7 @@ internal sealed class TemplateSettingsWindow : ArcGIS.Desktop.Framework.Controls
 			Padding = new Thickness(16.0, 12.0, 16.0, 12.0),
 			Child = new TextBlock
 			{
-				Text = "Choose the template config file and placement enhancement options.",
+				Text = "Configure the template source and placement behavior. Appearance and Find Asset preferences are in ArcGIS Pro Options.",
 				Foreground = PrimaryTextBrush
 			}
 		};
@@ -369,8 +369,6 @@ internal sealed class TemplateSettingsWindow : ArcGIS.Desktop.Framework.Controls
 		tabs.Items.Add(new TabItem { Header = "Parallel Copy", Content = BuildParallelCopyTab() });
 		tabs.Items.Add(new TabItem { Header = "Associations", Content = BuildAssociationTab() });
 		tabs.Items.Add(new TabItem { Header = "Attribute Overrides", Content = BuildAttributeOverridesTab() });
-		tabs.Items.Add(new TabItem { Header = "Interface", Content = BuildInterfaceTab() });
-		tabs.Items.Add(new TabItem { Header = "Find Asset", Content = BuildFindAssetTab() });
 		if (PlacementTestOptionsPage.IsPlacementTestEnabled)
 			tabs.Items.Add(new TabItem { Header = "Placement Test", Content = new PlacementTestView() });
 		tabs.SelectedIndex = 0;
@@ -1198,10 +1196,6 @@ internal sealed class TemplateSettingsWindow : ArcGIS.Desktop.Framework.Controls
 			Settings.SuppressDuplicateSplitPrompts = _suppressDuplicateSplitPromptsCheckBox.IsChecked == true;
 			Settings.SplitOnlyInteriorCandidates = _splitOnlyInteriorCandidatesCheckBox.IsChecked == true;
 			Settings.MaxSplitCandidatesToReview = ParsePositiveInteger(_maxSplitCandidatesToReviewTextBox.Text, "maximum split candidates to review");
-			Settings.FindAssetFields = ReadFindAssetFields();
-			Settings.FloatFindAssetInMap = GetSelectedComboValue(_findAssetLocationComboBox) == "Map";
-			Settings.FindAssetMapPosition = GetSelectedComboValue(_findAssetMapPositionComboBox);
-			Settings.PlacementPromptPosition = GetSelectedComboValue(_placementPromptPositionComboBox);
 			Settings.SplitPromptMode = GetSelectedComboValue(_splitPromptModeComboBox);
 			Settings.SplitSearchDistance = ParseDistance(_splitSearchDistanceTextBox.Text, "split search distance");
 			Settings.SplitPointPlacementGroups = TemplateEditorSettings.ParseGroupNames(_splitPointPlacementGroupsTextBox.Text);
@@ -1228,17 +1222,6 @@ internal sealed class TemplateSettingsWindow : ArcGIS.Desktop.Framework.Controls
 			Settings.AssociationPromptMode = GetSelectedComboValue(_associationPromptModeComboBox);
 			Settings.ConfiguredAssociationPlacementMode = GetSelectedComboValue(_configuredAssociationPlacementModeComboBox);
 			Settings.StopAfterFirstSuccessfulAssociation = _stopAfterFirstSuccessfulAssociationCheckBox.IsChecked == true;
-			Settings.HighlightAssociationCandidates = _highlightAssociationCandidatesCheckBox.IsChecked == true;
-			Settings.HighlightSplitCandidates = _highlightSplitCandidatesCheckBox.IsChecked == true;
-			Settings.ShowAutomaticStepDiagnostics = _showAutomaticStepDiagnosticsCheckBox.IsChecked == true;
-			Settings.UseCompactDockpaneLayout = _useCompactDockpaneLayoutCheckBox.IsChecked == true;
-			Settings.UseSidebarDockpaneLayout = _useSidebarDockpaneLayoutCheckBox.IsChecked == true;
-			Settings.MaxRecentTemplates = ParsePositiveInteger(_maxRecentTemplatesTextBox.Text, "maximum recent templates");
-			Settings.HintSourceColorHex = _hintSourceColorHexTextBox.Text;
-			Settings.HintAssociationTargetColorHex = _hintAssociationTargetColorHexTextBox.Text;
-			Settings.HintSplitCandidateColorHex = _hintSplitCandidateColorHexTextBox.Text;
-			Settings.PreviewFillColorHex = _previewFillColorHexTextBox.Text;
-			Settings.PreviewOutlineColorHex = _previewOutlineColorHexTextBox.Text;
 			Settings.PlacementOverrideExcludedFieldNames = TemplateEditorSettings.ParseGroupNames(_placementOverrideExcludedFieldNamesTextBox.Text);
 			// Preserve saved definitions if field discovery is still running or failed.
 			if (_attributeDefinitionsLoadedSuccessfully)

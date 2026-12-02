@@ -318,7 +318,7 @@ internal static class CommonFunctions
 				PlacementEnhancementResult enhancements = await FinalizePlacementAsync(placement.CreatedFeatures, applyPostPlacementEnhancements: true, associationResult.CreatedPairs);
 				enhancements.Include(placement.InlineActions);
 				bool hasWarnings = associationResult.HasFailures || enhancements.HasFailures || PlacementAttributeOverrideService.HasPlacementWarnings();
-				EditorDockpaneViewModel.PostPlacementSummary(BuildPlacementSummary(selectedTemplate.DisplayName, selectedTemplate.TemplateType, placement, associationResult, enhancements), AppendPlacementWarnings(BuildPlacementSummaryDetails(associationResult, enhancements)), hasWarnings);
+				EditorDockpaneViewModel.PostPlacementSummary(BuildPlacementSummary(selectedTemplate.CardTitle, selectedTemplate.Description, placement, associationResult, enhancements), AppendPlacementWarnings(BuildPlacementSummaryDetails(associationResult, enhancements)), hasWarnings);
 				return true;
 			}
 			EditorDockpaneViewModel.SetPlacementStatus("Placement failed. Choose a fallback option or cancel.");
@@ -569,12 +569,11 @@ internal static class CommonFunctions
 		PlacementEnhancementResult enhancements = await FinalizePlacementAsync(createdFeatures, applyPostPlacementEnhancements: true);
 		enhancements.Include(inlineActions);
 		bool hasWarnings = enhancements.HasFailures || PlacementAttributeOverrideService.HasPlacementWarnings();
-		string childSummary = $"Placed {childTemplate.ParentTemplateName} part {childTemplate.DisplayName}" +
-			(string.IsNullOrWhiteSpace(childTemplate.TemplateType) ? "." : $" ({childTemplate.TemplateType}).");
+		string childSummary = BuildPlacementHeading(childTemplate.CardTitle, childTemplate.Description);
 		if (inlineActions.NonSpatialRowCount > 0)
-			childSummary += $"\nCreated {inlineActions.NonSpatialRowCount} non-spatial {(inlineActions.NonSpatialRowCount == 1 ? "row" : "rows")}.";
+			childSummary += $" Created {inlineActions.NonSpatialRowCount} non-spatial {(inlineActions.NonSpatialRowCount == 1 ? "row" : "rows")}.";
 		else if (createdFeatures.Count > 0)
-			childSummary += $"\nCreated {createdFeatures.Count} {(createdFeatures.Count == 1 ? "feature" : "features")}.";
+			childSummary += $" Created {createdFeatures.Count} {(createdFeatures.Count == 1 ? "feature" : "features")}.";
 		EditorDockpaneViewModel.PostPlacementSummary(AppendEnhancementSummary(childSummary, enhancements), AppendPlacementWarnings(BuildPlacementSummaryDetails(null, enhancements)), hasWarnings);
 		return true;
 	}
@@ -592,7 +591,7 @@ internal static class CommonFunctions
 			{
 				await PopulateFeatureInfoDetailsAsync(placementWithoutAssociations.FeatureInfos);
 				await FinalizePlacementAsync(placementWithoutAssociations.CreatedFeatures, applyPostPlacementEnhancements: false);
-				EditorDockpaneViewModel.PostPlacementSummary(BuildPlacementSummary(templateName, AddinConfiguration.SelectedTemplate?.TemplateType, placementWithoutAssociations, enhancements: placementWithoutAssociations.InlineActions), AppendPlacementWarnings("Placed without configured associations."), warning: true);
+				EditorDockpaneViewModel.PostPlacementSummary(BuildPlacementSummary(AddinConfiguration.SelectedTemplate?.CardTitle ?? templateName, AddinConfiguration.SelectedTemplate?.Description, placementWithoutAssociations, enhancements: placementWithoutAssociations.InlineActions), AppendPlacementWarnings("Placed without configured associations."), warning: true);
 				return true;
 			}
 			originalErrorMessage = associationFallbackError;
@@ -606,7 +605,7 @@ internal static class CommonFunctions
 			{
 				await PopulateFeatureInfoDetailsAsync(minimalPlacement.FeatureInfos);
 				await FinalizePlacementAsync(minimalPlacement.CreatedFeatures, applyPostPlacementEnhancements: false);
-				EditorDockpaneViewModel.PostPlacementSummary(BuildPlacementSummary(templateName, AddinConfiguration.SelectedTemplate?.TemplateType, minimalPlacement, enhancements: minimalPlacement.InlineActions), AppendPlacementWarnings("Used only subtype and required attributes; no configured associations."), warning: true);
+				EditorDockpaneViewModel.PostPlacementSummary(BuildPlacementSummary(AddinConfiguration.SelectedTemplate?.CardTitle ?? templateName, AddinConfiguration.SelectedTemplate?.Description, minimalPlacement, enhancements: minimalPlacement.InlineActions), AppendPlacementWarnings("Used only subtype and required attributes; no configured associations."), warning: true);
 				return true;
 			}
 			originalErrorMessage = minimalError;
@@ -616,7 +615,7 @@ internal static class CommonFunctions
 		return false;
 	}
 
-	private static string BuildPlacementSummary(string templateName, string templateType, PlacementBuildResult placement, ConfiguredAssociationResult associationResult = null, PlacementEnhancementResult enhancements = null)
+	private static string BuildPlacementSummary(string templateName, string description, PlacementBuildResult placement, ConfiguredAssociationResult associationResult = null, PlacementEnhancementResult enhancements = null)
 	{
 		int featureCount = placement?.FeatureInfos?.Count(info => info.IsSpatialFeature) ?? 0;
 		int rowCount = (placement?.FeatureInfos?.Count(info => !info.IsSpatialFeature) ?? 0) + (placement?.InlineActions?.NonSpatialRowCount ?? 0);
@@ -630,10 +629,14 @@ internal static class CommonFunctions
 			created.Add($"{rowCount} non-spatial {(rowCount == 1 ? "row" : "rows")}");
 		if (associationCount > 0 && placement?.ApplyConfiguredAssociations == true)
 			created.Add($"{associationCount} configured {(associationCount == 1 ? "association" : "associations")}");
-		string heading = $"Placed {templateName}" + (string.IsNullOrWhiteSpace(templateType) ? "." : $" ({templateType}).");
-		string summary = created.Count == 0 ? heading : heading + "\nCreated " + string.Join(", ", created) + ".";
+		string heading = BuildPlacementHeading(templateName, description);
+		string summary = created.Count == 0 ? heading : heading + " Created " + string.Join(", ", created) + ".";
 		return AppendEnhancementSummary(summary, enhancements);
 	}
+
+	private static string BuildPlacementHeading(string templateName, string description) =>
+		"Placed Template: " + templateName +
+		(string.IsNullOrWhiteSpace(description) ? "." : " — " + description.TrimEnd('.', ' ') + ".");
 
 	private static string AppendEnhancementSummary(string summary, PlacementEnhancementResult enhancements)
 	{
@@ -656,7 +659,7 @@ internal static class CommonFunctions
 			};
 			actions.Add($"created {association.Value} {type} {(association.Value == 1 ? "association" : "associations")}");
 		}
-		return summary + "\nOther actions: " + string.Join("; ", actions) + ".";
+		return summary + " Other actions: " + string.Join("; ", actions) + ".";
 	}
 
 	private static string BuildPlacementSummaryDetails(ConfiguredAssociationResult associationResult, PlacementEnhancementResult enhancements = null)

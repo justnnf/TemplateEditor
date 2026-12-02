@@ -1,4 +1,4 @@
-# Template Editor 3.3.0
+# Template Editor 3.4.0
 
 Template Editor is an ArcGIS Pro 3.5.9 add-in for placing configured utility templates from a JSON configuration file. It supports simple feature templates, grouped template layouts, non-spatial table records, placement previews, line splitting, parallel copy workflows, and Utility Network association prompts.
 
@@ -40,9 +40,9 @@ Build a versioned package from the repository root:
 dotnet build TemplateEditor.csproj -c Release
 ```
 
-Placement Test is off by default. In ArcGIS Pro, enable it under **Project > Options > Application > Template Editor**, then reopen Template Settings.
+Personal preferences are in **Project > Options > Template Editor > Appearance & feedback** and **Find Asset**. The ribbon **Settings** button opens template source, placement configuration, and session overrides under **Attribute Overrides**. Placement Test is off by default; enable it under **Project > Options > Template Editor > Advanced**, then reopen Template Settings.
 
-Every normal build also copies the package to `Release` with the version from `TemplateEditor.csproj`. For version 3.3.0, the file is `Release/TemplateEditor.ArcPro.3.5.v.3.3.0.esriAddinX`. A Debug build also installs the add-in locally by default; pass `-p:AutoDeployArcGISAddIn=false` to build Debug without installing it.
+Every normal build also copies the package to `Release` with the version from `TemplateEditor.csproj`. For version 3.4.0, the file is `Release/TemplateEditor.ArcPro.3.5.v.3.4.0.esriAddinX`. A Debug build also installs the add-in locally by default; pass `-p:AutoDeployArcGISAddIn=false` to build Debug without installing it.
 
 Use an explicit MSBuild target when needed:
 
@@ -95,22 +95,21 @@ only the field name is required. Definitions and session values are saved with
 the add-in's normal user settings—there is no separate override JSON catalog.
 
 Template preview fill/line and outline colors are configurable under
-`Settings > Interface > Template Preview Colors` using six-digit HEX values.
+`Project > Options > Template Editor > Appearance & feedback` using six-digit HEX values.
 
 ## Editor Dockpane
 
 The dockpane includes:
 
-- Search box with highlighted matches
-- `Groups`, `Simple`, and `All` views
+- Search box with recent-search history
+- `All`, `Recents`, and `Favourites` views using the same template-type tree and detailed template cards
 - Favorites and recent-template tracking
-- Sortable template columns
 - Placement status and configuration health indicators
 - Optional compact layout
 
 The editor uses the narrow sidebar layout by default and opens in the Contents pane's left-side dock group as another tab. You can switch the sidebar layout in `Settings > Interface`; ArcGIS Pro controls the saved position after you move the pane.
 
-Use `Groups` when you need to expand a group and place one part. Use `All` when you want one flat list for quick searching.
+The `All` view opens by default. Expand a folder such as Overhead Primary to browse its templates; types such as `Framing | Primary` create nested folders, and group parts appear beneath their parent template. `Recents` and `Favourites` show the same template cards directly, without type folders. Search opens matching folders in `All` automatically. Press Enter or click the search icon to save a query to Recent Searches. Click a highlighted template card again to place another copy.
 
 ## Placing Templates
 

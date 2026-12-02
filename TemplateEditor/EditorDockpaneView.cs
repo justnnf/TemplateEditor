@@ -48,10 +48,12 @@ public class EditorDockpaneView : UserControl
 	private MenuItem _placeAtOffsetMenuItem;
 
 	private ContextMenu _itemContextMenu;
+	private TreeView _browseTree;
 
 	private readonly Dictionary<string, (double HorizontalOffset, double VerticalOffset)> _scrollOffsetsByView = new Dictionary<string, (double, double)>(StringComparer.OrdinalIgnoreCase);
 
 	private string _currentTemplateViewKey = "All";
+	private string _lastFlatTemplateViewKey = "All";
 
 	private bool _lastCompactLayout;
 
@@ -66,6 +68,7 @@ public class EditorDockpaneView : UserControl
 		try
 		{
 			LogService.Write("EditorDockpaneView constructor starting.");
+			_currentTemplateViewKey = "All";
 			InitializeComponent();
 			base.PreviewKeyDown += OnPreviewKeyDown;
 			base.Loaded += OnLoaded;
@@ -136,6 +139,7 @@ public class EditorDockpaneView : UserControl
 	{
 		AddinConfiguration.SettingsChanged -= OnSettingsChanged;
 		AddinConfiguration.SettingsChanged += OnSettingsChanged;
+		UpdateTypeViewLayout();
 	}
 
 	private void OnUnloaded(object sender, RoutedEventArgs e)
@@ -175,22 +179,30 @@ public class EditorDockpaneView : UserControl
 		});
 		Grid grid2 = new Grid
 		{
-			Margin = sidebar ? new Thickness(0, 0, 0, SidebarFilterGap) : new Thickness(compact ? 8.0 : 12.0, 0.0, 0.0, 0.0),
 			MinWidth = 0
 		};
+		Border searchFrame = new Border
+		{
+			Child = grid2,
+			BorderThickness = new Thickness(1),
+			Margin = new Thickness(0, compact ? 5 : 7, 0, sidebar ? SidebarFilterGap : 6)
+		};
+		searchFrame.SetResourceReference(Border.BorderBrushProperty, "Esri_BorderBrush");
+		searchFrame.SetResourceReference(Border.BackgroundProperty, "Esri_ControlBackgroundBrush");
 		grid2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+		grid2.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 		grid2.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 		grid2.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 		TextBox searchBox = new TextBox
 		{
-			Padding = (compact ? new Thickness(24.0, 3.0, 92.0, 3.0) : new Thickness(28.0, 5.0, 110.0, 5.0)),
+			Padding = (compact ? new Thickness(24.0, 3.0, 4.0, 3.0) : new Thickness(28.0, 5.0, 4.0, 5.0)),
+			BorderThickness = new Thickness(0),
 			BorderBrush = GetSubtleBorderBrush(),
-			Background = GetPanelBackgroundBrush(),
+			Background = Brushes.Transparent,
 			Foreground = GetPrimaryForegroundBrush()
 		};
 		_searchBox = searchBox;
 		searchBox.SetResourceReference(Control.BorderBrushProperty, "Esri_BorderBrush");
-		searchBox.SetResourceReference(Control.BackgroundProperty, "Esri_ControlBackgroundBrush");
 		searchBox.SetResourceReference(Control.ForegroundProperty, "Esri_TextControlBrush");
 		AutomationProperties.SetName(searchBox, "Search templates");
 		searchBox.SetBinding(TextBox.TextProperty, new Binding("SearchText")
@@ -198,24 +210,30 @@ public class EditorDockpaneView : UserControl
 			UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged
 		});
 		searchBox.SetBinding(AutomationProperties.HelpTextProperty, new Binding("TemplateCount"));
-		Grid.SetColumnSpan(searchBox, 3);
 		grid2.Children.Add(searchBox);
-		TextBlock element = new TextBlock
+		Button searchIcon = new Button
 		{
-			Text = "⌕",
+			Content = "⌕",
 			Foreground = GetMutedForegroundBrush(),
-			Margin = new Thickness(compact ? 7.0 : 9.0, 0.0, 0.0, 0.0),
-			VerticalAlignment = VerticalAlignment.Center,
-			IsHitTestVisible = false
+			Width = compact ? 22 : 26,
+			Padding = new Thickness(0),
+			BorderThickness = new Thickness(0),
+			Background = Brushes.Transparent,
+			HorizontalAlignment = HorizontalAlignment.Left,
+			VerticalAlignment = VerticalAlignment.Stretch,
+			ToolTip = "Search templates"
 		};
-		grid2.Children.Add(element);
-		element.SetResourceReference(TextBlock.ForegroundProperty, "Esri_TextStyleSubduedBrush");
+		AutomationProperties.SetName(searchIcon, "Search templates");
+		ToolTipService.SetInitialShowDelay(searchIcon, 1200);
+		grid2.Children.Add(searchIcon);
+		searchIcon.SetResourceReference(Control.ForegroundProperty, "Esri_TextStyleSubduedBrush");
 		TextBlock placeholder = new TextBlock
 		{
-			Text = "Search templates...",
-			TextTrimming = TextTrimming.CharacterEllipsis,
+			Text = "Search Templates",
+			FontStyle = FontStyles.Italic,
+			TextTrimming = TextTrimming.None,
 			Foreground = GetMutedForegroundBrush(),
-			Margin = new Thickness(compact ? 24.0 : 28.0, 0.0, 0.0, 0.0),
+			Margin = new Thickness(compact ? 24.0 : 28.0, 0.0, 4.0, 0.0),
 			VerticalAlignment = VerticalAlignment.Center,
 			IsHitTestVisible = false
 		};
@@ -229,10 +247,12 @@ public class EditorDockpaneView : UserControl
 		};
 		searchBox.GotKeyboardFocus += delegate
 		{
+			searchFrame.SetResourceReference(Border.BorderBrushProperty, SystemColors.HighlightBrushKey);
 			UpdatePlaceholderVisibility();
 		};
 		searchBox.LostKeyboardFocus += delegate
 		{
+			searchFrame.SetResourceReference(Border.BorderBrushProperty, "Esri_BorderBrush");
 			UpdatePlaceholderVisibility();
 		};
 		searchBox.Loaded += delegate
@@ -269,84 +289,226 @@ public class EditorDockpaneView : UserControl
 			ToolTip = "Clear search",
 		};
 		AutomationProperties.SetName(button, "Clear template search");
+		ToolTipService.SetInitialShowDelay(button, 1200);
 		button.SetResourceReference(Control.ForegroundProperty, "Esri_TextStyleSubduedBrush");
 		button.Click += (_, _) => searchBox.Focus();
 		button.SetBinding(ButtonBase.CommandProperty, new Binding("ClearSearchCommand"));
 		button.Style = CreateClearSearchButtonStyle();
 		Grid.SetColumn(button, 2);
 		grid2.Children.Add(button);
-		grid2.SizeChanged += (_, _) => UpdateSearchLayout();
-		resultCount.SizeChanged += (_, _) => UpdateSearchLayout();
-		button.IsVisibleChanged += (_, _) => UpdateSearchLayout();
-		button.SizeChanged += (_, _) => UpdateSearchLayout();
+		Button recentSearches = new Button
+		{
+			Width = compact ? 22 : 26,
+			MinWidth = 0,
+			Padding = new Thickness(0),
+			Margin = new Thickness(0),
+			BorderThickness = new Thickness(1, 0, 0, 0),
+			Style = CreateSearchDropdownButtonStyle(),
+			ToolTip = "Recent template searches"
+		};
+		ToolTipService.SetInitialShowDelay(recentSearches, 1200);
+		ToolTipService.SetBetweenShowDelay(recentSearches, 1200);
+		System.Windows.Shapes.Path chevron = new System.Windows.Shapes.Path
+		{
+			Data = Geometry.Parse("M 1,2 L 6,7 L 11,2"),
+			Width = 12,
+			Height = 9,
+			StrokeThickness = 1.5,
+			StrokeStartLineCap = PenLineCap.Round,
+			StrokeEndLineCap = PenLineCap.Round,
+			StrokeLineJoin = PenLineJoin.Round,
+			Stretch = Stretch.None
+		};
+		chevron.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "Esri_TextControlBrush");
+		recentSearches.Content = chevron;
+		recentSearches.SetResourceReference(Control.BorderBrushProperty, "Esri_BorderBrush");
+		AutomationProperties.SetName(recentSearches, "Recent template searches");
+		Grid.SetColumn(recentSearches, 3);
+		grid2.Children.Add(recentSearches);
+		void RecordSearch()
+		{
+			AddinConfiguration.RecordRecentTemplateSearch(searchBox.Text);
+			recentSearches.IsEnabled = AddinConfiguration.Settings?.RecentTemplateSearches?.Count > 0;
+		}
+		searchBox.KeyDown += (_, args) =>
+		{
+			if (args.Key != Key.Enter) return;
+			RecordSearch();
+			args.Handled = true;
+		};
+		searchIcon.Click += (_, _) => RecordSearch();
+		recentSearches.IsEnabled = AddinConfiguration.Settings?.RecentTemplateSearches?.Count > 0;
+		StackPanel historyItems = new StackPanel();
+		Border historyFrame = new Border { Child = historyItems, BorderThickness = new Thickness(1) };
+		historyFrame.SetResourceReference(Border.BorderBrushProperty, "Esri_BorderBrush");
+		historyFrame.SetResourceReference(Border.BackgroundProperty, "Esri_ControlBackgroundBrush");
+		Popup history = new Popup
+		{
+			PlacementTarget = searchFrame,
+			Placement = PlacementMode.Bottom,
+			StaysOpen = true,
+			AllowsTransparency = true,
+			Child = historyFrame
+		};
+		Window popupHost = null;
+		MouseButtonEventHandler closeOutside = (_, _) =>
+		{
+			if (!recentSearches.IsMouseOver) history.IsOpen = false;
+		};
+		EventHandler closeOnDeactivate = (_, _) => history.IsOpen = false;
+		history.Opened += (_, _) =>
+		{
+			popupHost = Window.GetWindow(this);
+			if (popupHost == null) return;
+			popupHost.PreviewMouseDown += closeOutside;
+			popupHost.Deactivated += closeOnDeactivate;
+		};
+		history.Closed += (_, _) =>
+		{
+			if (popupHost != null)
+			{
+				popupHost.PreviewMouseDown -= closeOutside;
+				popupHost.Deactivated -= closeOnDeactivate;
+				popupHost = null;
+			}
+			if (!searchBox.IsKeyboardFocusWithin)
+				searchFrame.SetResourceReference(Border.BorderBrushProperty, "Esri_BorderBrush");
+			recentSearches.ClearValue(Control.BackgroundProperty);
+			recentSearches.BorderThickness = new Thickness(1, 0, 0, 0);
+			recentSearches.SetResourceReference(Control.BorderBrushProperty, "Esri_BorderBrush");
+		};
+		recentSearches.Click += (_, _) =>
+		{
+			if (history.IsOpen)
+			{
+				history.IsOpen = false;
+				return;
+			}
+			historyItems.Children.Clear();
+			historyFrame.Width = searchFrame.ActualWidth;
+			TextBlock heading = new TextBlock
+			{
+				Text = "Recent Searches",
+				FontWeight = FontWeights.SemiBold,
+				Margin = new Thickness(12, 10, 12, 12),
+				IsHitTestVisible = false
+			};
+			heading.SetResourceReference(TextBlock.ForegroundProperty, "Esri_TextControlBrush");
+			historyItems.Children.Add(heading);
+			var searches = AddinConfiguration.Settings?.RecentTemplateSearches;
+			if (searches != null)
+				foreach (string query in searches.ToList())
+				{
+					Grid row = new Grid();
+					row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+					row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+					Button queryButton = new Button
+					{
+						Content = new TextBlock { Text = query, TextTrimming = TextTrimming.CharacterEllipsis },
+						Style = CreateHistoryRowButtonStyle(),
+						Padding = new Thickness(12, 8, 30, 8),
+						HorizontalAlignment = HorizontalAlignment.Stretch
+					};
+					queryButton.Click += (_, _) =>
+					{
+						searchBox.Text = query;
+						searchBox.Focus();
+						searchBox.CaretIndex = searchBox.Text.Length;
+						history.IsOpen = false;
+					};
+					Grid.SetColumnSpan(queryButton, 2);
+					row.Children.Add(queryButton);
+					Button remove = new Button
+					{
+						Width = 22, Padding = new Thickness(0), Margin = new Thickness(0, 0, 10, 0),
+						Style = CreateHistoryRemoveButtonStyle(),
+						ToolTip = "Remove recent search"
+					};
+					remove.Content = new System.Windows.Shapes.Path
+					{
+						Data = Geometry.Parse("M 1,1 L 11,11 M 11,1 L 1,11"),
+						Width = 12, Height = 12, StrokeThickness = 2.2,
+						Stroke = new SolidColorBrush(Color.FromRgb(212, 81, 50)),
+						StrokeStartLineCap = PenLineCap.Square,
+						StrokeEndLineCap = PenLineCap.Square,
+						Stretch = Stretch.None
+					};
+					ToolTipService.SetInitialShowDelay(remove, 1200);
+					ToolTipService.SetBetweenShowDelay(remove, 1200);
+					AutomationProperties.SetName(remove, "Remove recent search " + query);
+					Grid.SetColumn(remove, 1);
+					row.Children.Add(remove);
+					remove.Click += (_, args) =>
+					{
+						AddinConfiguration.RemoveRecentTemplateSearch(query);
+						historyItems.Children.Remove(row);
+						recentSearches.IsEnabled = AddinConfiguration.Settings?.RecentTemplateSearches?.Count > 0;
+						if (!recentSearches.IsEnabled) history.IsOpen = false;
+						args.Handled = true;
+					};
+					historyItems.Children.Add(row);
+				}
+			Border divider = new Border { Height = 1, Margin = new Thickness(0, 3, 0, 0) };
+			divider.SetResourceReference(Border.BackgroundProperty, "Esri_BorderBrush");
+			historyItems.Children.Add(divider);
+			Button clearHistory = new Button
+			{
+				Content = "Clear History",
+				Style = CreateHistoryRowButtonStyle(),
+				Padding = new Thickness(12, 8, 12, 8),
+				HorizontalAlignment = HorizontalAlignment.Stretch
+			};
+			clearHistory.Click += (_, _) =>
+			{
+				AddinConfiguration.ClearRecentTemplateSearches();
+				recentSearches.IsEnabled = false;
+				history.IsOpen = false;
+			};
+			historyItems.Children.Add(clearHistory);
+			searchFrame.SetResourceReference(Border.BorderBrushProperty, SystemColors.HighlightBrushKey);
+			recentSearches.SetResourceReference(Control.BackgroundProperty, "Esri_BackgroundHoverSelectedBrush");
+			recentSearches.BorderThickness = new Thickness(1);
+			recentSearches.SetResourceReference(Control.BorderBrushProperty, SystemColors.HighlightBrushKey);
+			history.IsOpen = true;
+		};
+		grid2.SizeChanged += (_, _) => resultCount.Visibility = grid2.ActualWidth < 360 ? Visibility.Collapsed : Visibility.Visible;
 		if (sidebar)
 		{
 			StackPanel panel = new StackPanel();
-			panel.Children.Add(grid2);
-			var primaryFilters = CreateSidebarFilterRow(
-				CreateRadioButton("All", "ShowAllTemplates", compact),
-				CreateRadioButton("Groups", "ShowGroupTemplates", compact),
-				CreateRadioButton("Simple", "ShowSimpleTemplates", compact));
-			primaryFilters.Margin = new Thickness(0, 0, 0, SidebarFilterGap);
-			panel.Children.Add(primaryFilters);
 			panel.Children.Add(CreateSidebarFilterRow(
-				CreateRadioButton("★ Favourites", "ShowFavouriteTemplates", compact, "Favourites"),
-				CreateRadioButton("◷ Recent", "ShowRecentTemplates", compact, "Recent")));
+				CreateRadioButton("All", "ShowAllTemplates", compact),
+				CreateRadioButton("Recents", "ShowRecentTemplates", compact, "Recent"),
+				CreateRadioButton("Favourites", "ShowFavouriteTemplates", compact, "Favourites")));
+			panel.Children.Add(searchFrame);
 			grid.Children.Add(panel);
 		}
 		else
 		{
-			WrapPanel filters = new WrapPanel { Orientation = Orientation.Horizontal };
-			filters.Children.Add(CreateRadioButton("All", "ShowAllTemplates", compact));
-			filters.Children.Add(CreateRadioButton("Groups", "ShowGroupTemplates", compact));
-			filters.Children.Add(CreateRadioButton("Simple", "ShowSimpleTemplates", compact));
-			filters.Children.Add(CreateRadioButton("★ Favourites", "ShowFavouriteTemplates", compact, "Favourites"));
-			filters.Children.Add(CreateRadioButton("◷ Recent", "ShowRecentTemplates", compact, "Recent"));
-			Grid filterLayout = new Grid();
-			filterLayout.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-			filterLayout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-			filterLayout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-			filterLayout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-			filterLayout.Children.Add(filters);
-			Grid.SetColumn(grid2, 1);
-			filterLayout.Children.Add(grid2);
-			filterLayout.SizeChanged += (_, _) => UpdateBottomFilterLayout();
-			grid.Children.Add(filterLayout);
-
-			void UpdateBottomFilterLayout()
-			{
-				bool stacked = filterLayout.ActualWidth < (compact ? 790 : 920);
-				int row = stacked ? 1 : 0;
-				if (Grid.GetRow(grid2) == row && Grid.GetColumn(grid2) == (stacked ? 0 : 1)) return;
-				filterLayout.ColumnDefinitions[0].Width = stacked ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
-				filterLayout.ColumnDefinitions[1].Width = stacked ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
-				Grid.SetRow(grid2, row);
-				Grid.SetColumn(grid2, stacked ? 0 : 1);
-				grid2.Margin = stacked ? new Thickness(0, compact ? 4 : 8, 0, 0) : new Thickness(compact ? 8 : 12, 0, 0, 0);
-			}
+			StackPanel panel = new StackPanel();
+			StackPanel tabs = new StackPanel { Orientation = Orientation.Horizontal };
+			tabs.Children.Add(CreateRadioButton("All", "ShowAllTemplates", compact));
+			tabs.Children.Add(CreateRadioButton("Recents", "ShowRecentTemplates", compact, "Recent"));
+			tabs.Children.Add(CreateRadioButton("Favourites", "ShowFavouriteTemplates", compact, "Favourites"));
+			panel.Children.Add(tabs);
+			panel.Children.Add(searchFrame);
+			grid.Children.Add(panel);
 		}
 		return grid;
 		void UpdatePlaceholderVisibility()
 		{
 			placeholder.Visibility = ((!string.IsNullOrWhiteSpace(searchBox.Text) || searchBox.IsKeyboardFocusWithin) ? Visibility.Collapsed : Visibility.Visible);
 		}
-		void UpdateSearchLayout()
-		{
-			double clearWidth = button.IsVisible ? button.ActualWidth + button.Margin.Right : 0;
-			double rightPadding = resultCount.ActualWidth + resultCount.Margin.Right + clearWidth + 8;
-			Thickness padding = searchBox.Padding;
-			if (Math.Abs(padding.Right - rightPadding) > 0.5)
-				searchBox.Padding = new Thickness(padding.Left, padding.Top, rightPadding, padding.Bottom);
-			Thickness placeholderMargin = new Thickness(compact ? 24 : 28, 0, rightPadding, 0);
-			if (placeholder.Margin != placeholderMargin)
-				placeholder.Margin = placeholderMargin;
-		}
 	}
 
 	private UIElement CreateTemplateListHost(bool compact, bool sidebar)
 	{
 		Grid host = new Grid();
-		host.Children.Add(CreateTemplateList(compact, sidebar));
+		InitializeTemplateContextMenu();
+		TemplateBrowseTreeView tree = new TemplateBrowseTreeView();
+		_browseTree = tree.Tree;
+		tree.Tree.ContextMenu = _itemContextMenu;
+		tree.Tree.ContextMenuOpening += OnContextMenuOpening;
+		host.Children.Add(tree);
 		TextBlock emptyState = new TextBlock
 		{
 			Foreground = GetMutedForegroundBrush(),
@@ -362,6 +524,42 @@ public class EditorDockpaneView : UserControl
 		emptyState.SetBinding(UIElement.VisibilityProperty, new Binding("HasTemplates") { Converter = new InverseBooleanToVisibilityConverter() });
 		host.Children.Add(emptyState);
 		return host;
+	}
+
+	private void InitializeTemplateContextMenu()
+	{
+		_continuousPlacementMenuItem = new MenuItem { Header = "Place Continuously" };
+		_continuousPlacementMenuItem.Click += OnContinuousPlacementMenuItemClick;
+		_stopContinuousPlacementMenuItem = new MenuItem { Header = "Stop Continuous Placement" };
+		_stopContinuousPlacementMenuItem.Click += OnStopContinuousPlacementMenuItemClick;
+		_mirrorPlacementMenuItem = new MenuItem { Header = "Mirror Placement" };
+		_normalMirrorMenuItem = CreateMirrorMenuItem("Normal", PlacementMirrorMode.None);
+		_horizontalMirrorMenuItem = CreateMirrorMenuItem("Mirror Horizontal", PlacementMirrorMode.Horizontal);
+		_verticalMirrorMenuItem = CreateMirrorMenuItem("Mirror Vertical", PlacementMirrorMode.Vertical);
+		_bothMirrorMenuItem = CreateMirrorMenuItem("Mirror Both", PlacementMirrorMode.Both);
+		_mirrorPlacementMenuItem.Items.Add(_normalMirrorMenuItem);
+		_mirrorPlacementMenuItem.Items.Add(new Separator());
+		_mirrorPlacementMenuItem.Items.Add(_horizontalMirrorMenuItem);
+		_mirrorPlacementMenuItem.Items.Add(_verticalMirrorMenuItem);
+		_mirrorPlacementMenuItem.Items.Add(_bothMirrorMenuItem);
+		_favouriteMenuItem = new MenuItem();
+		_favouriteMenuItem.Click += OnFavouriteMenuItemClick;
+		_placeWithOverridesMenuItem = new MenuItem { Header = "Place With Overrides..." };
+		_placeWithOverridesMenuItem.Click += OnPlaceWithOverridesMenuItemClick;
+		_placeAtOffsetMenuItem = new MenuItem
+		{
+			Header = "Place at Offset...",
+			ToolTip = "Click the insert point, then move around the distance ring to choose the offset direction. The original insert point remains the line split location."
+		};
+		_placeAtOffsetMenuItem.Click += OnPlaceAtOffsetMenuItemClick;
+		_itemContextMenu = new ContextMenu();
+		_itemContextMenu.Items.Add(_continuousPlacementMenuItem);
+		_itemContextMenu.Items.Add(_stopContinuousPlacementMenuItem);
+		_itemContextMenu.Items.Add(_mirrorPlacementMenuItem);
+		_itemContextMenu.Items.Add(_placeWithOverridesMenuItem);
+		_itemContextMenu.Items.Add(_placeAtOffsetMenuItem);
+		_itemContextMenu.Items.Add(new Separator());
+		_itemContextMenu.Items.Add(_favouriteMenuItem);
 	}
 
 	private ListView CreateTemplateList(bool compact, bool sidebar)
@@ -398,56 +596,9 @@ public class EditorDockpaneView : UserControl
 		{
 			NotifyOnTargetUpdated = true
 		});
-		listViewUnits.SetBinding(Selector.SelectedItemProperty, new Binding("SelectedTemplate")
-		{
-			Mode = BindingMode.TwoWay
-		});
 		listViewUnits.PreviewMouseLeftButtonDown += OnTemplateListPreviewMouseLeftButtonDown;
 		listViewUnits.PreviewMouseRightButtonDown += OnTemplateListPreviewMouseRightButtonDown;
-		_continuousPlacementMenuItem = new MenuItem
-		{
-			Header = "Place Continuously"
-		};
-		_continuousPlacementMenuItem.Click += OnContinuousPlacementMenuItemClick;
-		_stopContinuousPlacementMenuItem = new MenuItem
-		{
-			Header = "Stop Continuous Placement"
-		};
-		_stopContinuousPlacementMenuItem.Click += OnStopContinuousPlacementMenuItemClick;
-		_mirrorPlacementMenuItem = new MenuItem
-		{
-			Header = "Mirror Placement"
-		};
-		_normalMirrorMenuItem = CreateMirrorMenuItem("Normal", PlacementMirrorMode.None);
-		_horizontalMirrorMenuItem = CreateMirrorMenuItem("Mirror Horizontal", PlacementMirrorMode.Horizontal);
-		_verticalMirrorMenuItem = CreateMirrorMenuItem("Mirror Vertical", PlacementMirrorMode.Vertical);
-		_bothMirrorMenuItem = CreateMirrorMenuItem("Mirror Both", PlacementMirrorMode.Both);
-		_mirrorPlacementMenuItem.Items.Add(_normalMirrorMenuItem);
-		_mirrorPlacementMenuItem.Items.Add(new Separator());
-		_mirrorPlacementMenuItem.Items.Add(_horizontalMirrorMenuItem);
-		_mirrorPlacementMenuItem.Items.Add(_verticalMirrorMenuItem);
-		_mirrorPlacementMenuItem.Items.Add(_bothMirrorMenuItem);
-		_favouriteMenuItem = new MenuItem();
-		_favouriteMenuItem.Click += OnFavouriteMenuItemClick;
-		_placeWithOverridesMenuItem = new MenuItem
-		{
-			Header = "Place With Overrides..."
-		};
-		_placeWithOverridesMenuItem.Click += OnPlaceWithOverridesMenuItemClick;
-		_placeAtOffsetMenuItem = new MenuItem
-		{
-			Header = "Place at Offset...",
-			ToolTip = "Click the insert point, then move around the distance ring to choose the offset direction. The original insert point remains the line split location."
-		};
-		_placeAtOffsetMenuItem.Click += OnPlaceAtOffsetMenuItemClick;
-		_itemContextMenu = new ContextMenu();
-		_itemContextMenu.Items.Add(_continuousPlacementMenuItem);
-		_itemContextMenu.Items.Add(_stopContinuousPlacementMenuItem);
-		_itemContextMenu.Items.Add(_mirrorPlacementMenuItem);
-		_itemContextMenu.Items.Add(_placeWithOverridesMenuItem);
-		_itemContextMenu.Items.Add(_placeAtOffsetMenuItem);
-		_itemContextMenu.Items.Add(new Separator());
-		_itemContextMenu.Items.Add(_favouriteMenuItem);
+		InitializeTemplateContextMenu();
 		listViewUnits.ContextMenu = _itemContextMenu;
 		listViewUnits.ContextMenuOpening += OnContextMenuOpening;
 		_nameColumn = new GridViewColumn
@@ -494,6 +645,13 @@ public class EditorDockpaneView : UserControl
 	private void OnTemplateListPreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
 	{
 		object originalSource = e.OriginalSource;
+		ListViewItem clickedRow = ItemsControl.ContainerFromElement(listViewUnits, originalSource as DependencyObject) as ListViewItem;
+		if (clickedRow?.DataContext is DisplayTemplate { IsTypeHeader: true } header)
+		{
+			ToggleTypeHeader(header, clickedRow);
+			e.Handled = true;
+			return;
+		}
 		if (!IsFromGroupToggleButton((DependencyObject)((originalSource is DependencyObject) ? originalSource : null)))
 		{
 			ListView itemsControl = listViewUnits;
@@ -511,7 +669,7 @@ public class EditorDockpaneView : UserControl
 		ListView itemsControl = listViewUnits;
 		object originalSource = e.OriginalSource;
 		ListViewItem listViewItem = ItemsControl.ContainerFromElement(itemsControl, (DependencyObject)((originalSource is DependencyObject) ? originalSource : null)) as ListViewItem;
-		if (!(listViewItem?.DataContext is DisplayTemplate displayTemplate))
+		if (!(listViewItem?.DataContext is DisplayTemplate { IsTypeHeader: false } displayTemplate))
 		{
 			_contextMenuTarget = null;
 			e.Handled = true;
@@ -537,16 +695,31 @@ public class EditorDockpaneView : UserControl
 		}
 		object originalSource = e.OriginalSource;
 		DependencyObject val = (DependencyObject)((originalSource is DependencyObject) ? originalSource : null);
-		while (val != null && !(val is ListViewItem))
+		bool treeContext = sender is TreeView;
+		while (val != null && !(val is ListViewItem) && !(val is TreeViewItem))
 		{
 			val = GetParentObject(val);
+		}
+		if (treeContext)
+		{
+			TreeView tree = sender as TreeView;
+			TreeViewItem treeRow = val as TreeViewItem;
+			_contextMenuTarget = (treeRow?.DataContext as TemplateBrowseNode)?.Template;
+			if (_contextMenuTarget == null) { e.Handled = true; return; }
+			_itemContextMenu.PlacementTarget = (UIElement)treeRow ?? tree;
+			UpdateFavouriteMenuItem(_contextMenuTarget);
+			UpdateContinuousPlacementMenuItem();
+			UpdateMirrorPlacementMenuItems();
+			UpdatePlaceWithOverridesMenuItem();
+			UpdatePlaceAtOffsetMenuItem();
+			return;
 		}
 		ListViewItem row = val as ListViewItem;
 		if (row == null && Keyboard.FocusedElement is DependencyObject focused)
 			row = ItemsControl.ContainerFromElement(listViewUnits, focused) as ListViewItem;
 		row ??= listViewUnits.ItemContainerGenerator.ContainerFromItem(listViewUnits.SelectedItem) as ListViewItem;
 		_contextMenuTarget = row?.DataContext as DisplayTemplate;
-		if (_contextMenuTarget == null)
+		if (_contextMenuTarget == null || _contextMenuTarget.IsTypeHeader)
 		{
 			e.Handled = true;
 			return;
@@ -691,13 +864,14 @@ public class EditorDockpaneView : UserControl
 		{
 			SaveCurrentTemplateScrollOffset();
 			_currentTemplateViewKey = tag;
-			((DispatcherObject)this).Dispatcher.BeginInvoke((Delegate)new Action(RestoreCurrentTemplateScrollOffset), (DispatcherPriority)3, Array.Empty<object>());
+			if (tag != "By type") _lastFlatTemplateViewKey = tag;
+			((DispatcherObject)this).Dispatcher.BeginInvoke((Delegate)new Action(() => { UpdateTypeViewLayout(); RestoreCurrentTemplateScrollOffset(); }), (DispatcherPriority)3, Array.Empty<object>());
 		}
 	}
 
 	private void SaveCurrentTemplateScrollOffset()
 	{
-		ScrollViewer scrollViewer = FindVisualChild<ScrollViewer>((DependencyObject)(object)listViewUnits);
+		ScrollViewer scrollViewer = FindVisualChild<ScrollViewer>(_browseTree);
 		if (scrollViewer != null && !string.IsNullOrWhiteSpace(_currentTemplateViewKey))
 		{
 			_scrollOffsetsByView[_currentTemplateViewKey] = (scrollViewer.HorizontalOffset, scrollViewer.VerticalOffset);
@@ -706,7 +880,7 @@ public class EditorDockpaneView : UserControl
 
 	private void RestoreCurrentTemplateScrollOffset()
 	{
-		ScrollViewer scrollViewer = FindVisualChild<ScrollViewer>((DependencyObject)(object)listViewUnits);
+		ScrollViewer scrollViewer = FindVisualChild<ScrollViewer>(_browseTree);
 		if (scrollViewer != null)
 		{
 			if (!_scrollOffsetsByView.TryGetValue(_currentTemplateViewKey, out (double, double) value))
@@ -757,6 +931,19 @@ public class EditorDockpaneView : UserControl
 			}
 			if (listViewUnits?.IsKeyboardFocusWithin != true)
 				return;
+			if (Keyboard.FocusedElement is Button { Tag: "TypeHeader", DataContext: DisplayTemplate { IsTypeHeader: true } focusedHeader } &&
+				((e.Key == Key.Right && !focusedHeader.IsExpanded) || (e.Key == Key.Left && focusedHeader.IsExpanded)))
+			{
+				ToggleTypeHeader(focusedHeader, listViewUnits.ItemContainerGenerator.ContainerFromItem(focusedHeader) as ListViewItem);
+				e.Handled = true;
+				return;
+			}
+			if (listViewUnits.SelectedItem is DisplayTemplate { IsTypeHeader: true } header && (e.Key == Key.Enter || e.Key == Key.Space))
+			{
+				ToggleTypeHeader(header, listViewUnits.ItemContainerGenerator.ContainerFromItem(header) as ListViewItem);
+				e.Handled = true;
+				return;
+			}
 			if (e.Key == Key.Enter && !IsKeyboardFocusOnAction() && editorDockpaneViewModel.ActivateSelectedTemplateCommand.CanExecute(null))
 			{
 				editorDockpaneViewModel.ActivateSelectedTemplateCommand.Execute(null);
@@ -795,7 +982,8 @@ public class EditorDockpaneView : UserControl
 	private DataTemplate CreateNameCellTemplate(bool sidebar, bool compact)
 	{
 		FrameworkElementFactory frameworkElementFactory = new FrameworkElementFactory(typeof(DockPanel));
-		frameworkElementFactory.SetValue(FrameworkElement.MarginProperty, new Thickness(0.0, 0.0, 12.0, 0.0));
+		frameworkElementFactory.SetBinding(FrameworkElement.MarginProperty, new Binding("IndentLevel") { Converter = new ChildRowIndentConverter() });
+		frameworkElementFactory.SetBinding(UIElement.VisibilityProperty, new Binding("IsTypeHeader") { Converter = new InverseBooleanToVisibilityConverter() });
 		frameworkElementFactory.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
 		frameworkElementFactory.SetValue(DockPanel.LastChildFillProperty, true);
 		FrameworkElementFactory frameworkElementFactory2 = new FrameworkElementFactory(typeof(Button));
@@ -823,7 +1011,6 @@ public class EditorDockpaneView : UserControl
 		if (sidebar)
 		{
 			frameworkElementFactory3 = new FrameworkElementFactory(typeof(StackPanel));
-			frameworkElementFactory3.SetBinding(FrameworkElement.MarginProperty, new Binding("IsIndentedChild") { Converter = new ChildRowIndentConverter() });
 			frameworkElementFactory3.SetBinding(FrameworkElement.ToolTipProperty, new Binding("FullDetails"));
 			FrameworkElementFactory name = CreateHighlightedTextFactory("DisplayName");
 			name.SetValue(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis);
@@ -845,13 +1032,92 @@ public class EditorDockpaneView : UserControl
 			frameworkElementFactory3.SetValue(TextBlock.TextWrappingProperty, TextWrapping.NoWrap);
 			frameworkElementFactory3.SetValue(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis);
 			frameworkElementFactory3.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
-			frameworkElementFactory3.SetBinding(FrameworkElement.MarginProperty, new Binding("IsIndentedChild") { Converter = new ChildRowIndentConverter() });
 		}
 		frameworkElementFactory.AppendChild(frameworkElementFactory3);
+		FrameworkElementFactory root = new FrameworkElementFactory(typeof(Grid));
+		root.AppendChild(frameworkElementFactory);
+		FrameworkElementFactory typeHeader = new FrameworkElementFactory(typeof(Button));
+		typeHeader.SetValue(FrameworkElement.StyleProperty, CreateTypeHeaderButtonStyle());
+		typeHeader.SetValue(FrameworkElement.TagProperty, "TypeHeader");
+		typeHeader.SetBinding(ContentControl.ContentProperty, new Binding());
+		typeHeader.SetValue(ContentControl.ContentTemplateProperty, CreateTypeHeaderContentTemplate());
+		typeHeader.SetBinding(UIElement.VisibilityProperty, new Binding("IsTypeHeader") { Converter = new BooleanToVisibilityConverter() });
+		typeHeader.SetBinding(AutomationProperties.NameProperty, new Binding("TypeGroupCaption"));
+		typeHeader.AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler(OnTypeHeaderButtonClick));
+		root.AppendChild(typeHeader);
 		return new DataTemplate
 		{
-			VisualTree = frameworkElementFactory
+			VisualTree = root
 		};
+	}
+
+	private void OnTypeHeaderButtonClick(object sender, RoutedEventArgs e)
+	{
+		if (sender is Button { DataContext: DisplayTemplate { IsTypeHeader: true } header } button)
+		{
+			ToggleTypeHeader(header, ItemsControl.ContainerFromElement(listViewUnits, button) as ListViewItem);
+			e.Handled = true;
+		}
+	}
+
+	private void ToggleTypeHeader(DisplayTemplate header, ListViewItem row)
+	{
+		if (base.DataContext is not EditorDockpaneViewModel viewModel) return;
+		ScrollViewer scroll = FindVisualChild<ScrollViewer>(listViewUnits);
+		double previousOffset = scroll?.VerticalOffset ?? 0;
+		double previousY = scroll != null && row != null ? row.TransformToAncestor(scroll).Transform(new Point()).Y : 0;
+		viewModel.ToggleTypeGroupExpansion(header);
+		Dispatcher.BeginInvoke((Action)(() =>
+		{
+			ScrollViewer currentScroll = FindVisualChild<ScrollViewer>(listViewUnits);
+			DisplayTemplate currentHeader = listViewUnits.Items.OfType<DisplayTemplate>().FirstOrDefault(item => item.IsTypeHeader && string.Equals(item.Name, header.Name, StringComparison.OrdinalIgnoreCase));
+			ListViewItem currentRow = listViewUnits.ItemContainerGenerator.ContainerFromItem(currentHeader) as ListViewItem;
+			if (currentScroll == null || currentRow == null) return;
+			listViewUnits.UpdateLayout();
+			double currentY = currentRow.TransformToAncestor(currentScroll).Transform(new Point()).Y;
+			currentScroll.ScrollToVerticalOffset(Math.Max(0, previousOffset + currentY - previousY));
+		}), DispatcherPriority.Loaded);
+	}
+
+	private static Style CreateTypeHeaderButtonStyle()
+	{
+		var nativeStyle = Application.Current?.TryFindResource("Esri_ButtonBorderless") as Style;
+		var style = new Style(typeof(Button), nativeStyle);
+		style.Setters.Add(new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Left));
+		style.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(2, 2, 2, 2)));
+		style.Setters.Add(new Setter(Control.ForegroundProperty, new DynamicResourceExtension(IsHighContrastTheme ? SystemColors.WindowTextBrushKey : "Esri_TextControlBrush")));
+		style.Setters.Add(new Setter(FrameworkElement.ToolTipProperty, "Expand or collapse this template type"));
+		return style;
+	}
+
+	private static DataTemplate CreateTypeHeaderContentTemplate()
+	{
+		var row = new FrameworkElementFactory(typeof(StackPanel));
+		row.SetValue(StackPanel.OrientationProperty, Orientation.Horizontal);
+		row.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+		var triangle = new FrameworkElementFactory(typeof(ContentControl));
+		triangle.SetValue(FrameworkElement.WidthProperty, 15.0);
+		triangle.SetBinding(ContentControl.ContentProperty, new Binding());
+		triangle.SetValue(ContentControl.ContentTemplateProperty, CreateGroupToggleIconTemplate());
+		row.AppendChild(triangle);
+		var folder = new FrameworkElementFactory(typeof(System.Windows.Shapes.Path));
+		folder.SetValue(System.Windows.Shapes.Path.DataProperty, Geometry.Parse("M1,4 L6,4 L8,6 L16,6 L16,14 L1,14 Z M1,4 L1,2 L6,2 L8,4"));
+		folder.SetValue(FrameworkElement.WidthProperty, 17.0);
+		folder.SetValue(FrameworkElement.HeightProperty, 15.0);
+		folder.SetValue(System.Windows.Shapes.Shape.FillProperty, Brushes.Transparent);
+		folder.SetBinding(System.Windows.Shapes.Shape.StrokeProperty, new Binding("Foreground")
+		{
+			RelativeSource = new RelativeSource(RelativeSourceMode.FindAncestor, typeof(Button), 1)
+		});
+		folder.SetValue(System.Windows.Shapes.Shape.StrokeThicknessProperty, 1.2);
+		folder.SetValue(FrameworkElement.MarginProperty, new Thickness(1, 0, 7, 0));
+		row.AppendChild(folder);
+		var label = new FrameworkElementFactory(typeof(TextBlock));
+		label.SetBinding(TextBlock.TextProperty, new Binding("TypeGroupCaption"));
+		label.SetValue(TextBlock.FontWeightProperty, FontWeights.SemiBold);
+		label.SetValue(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis);
+		row.AppendChild(label);
+		return new DataTemplate { VisualTree = row };
 	}
 
 	private void OnGroupToggleButtonClick(object sender, RoutedEventArgs e)
@@ -951,12 +1217,35 @@ public class EditorDockpaneView : UserControl
 		}
 	}
 
+	private void UpdateTypeViewLayout()
+	{
+		if (listViewUnits?.View is not GridView view || _nameColumn == null) return;
+		bool byType = base.DataContext is EditorDockpaneViewModel { ShowTypeView: true };
+		if (byType)
+			BindingOperations.ClearBinding(listViewUnits, Selector.SelectedItemProperty);
+		else if (BindingOperations.GetBindingBase(listViewUnits, Selector.SelectedItemProperty) == null)
+			listViewUnits.SetBinding(Selector.SelectedItemProperty, new Binding("SelectedTemplate") { Mode = BindingMode.TwoWay });
+		bool singleColumn = byType || IsSidebarLayout;
+		_nameColumn.Header = byType ? "Templates by type" : CreateSortableHeader(IsSidebarLayout ? "Template details" : "Name", "Name");
+		if (singleColumn)
+		{
+			view.Columns.Remove(_typeColumn);
+			view.Columns.Remove(_descriptionColumn);
+		}
+		else
+		{
+			if (!view.Columns.Contains(_typeColumn)) view.Columns.Add(_typeColumn);
+			if (!view.Columns.Contains(_descriptionColumn)) view.Columns.Add(_descriptionColumn);
+		}
+		QueueAutoSizeColumns();
+	}
+
 	private void AutoSizeColumns()
 	{
 		if (listViewUnits?.Items != null && _nameColumn != null && _typeColumn != null && _descriptionColumn != null)
 		{
 			double availableWidth = Math.Max(0, listViewUnits.ActualWidth - 24);
-			if (IsSidebarLayout)
+			if (IsSidebarLayout || base.DataContext is EditorDockpaneViewModel { ShowTypeView: true })
 			{
 				_nameColumn.Width = availableWidth;
 				return;
@@ -1067,6 +1356,13 @@ public class EditorDockpaneView : UserControl
 		};
 		alternatingRowTrigger.Setters.Add(new Setter(Control.BackgroundProperty, new DynamicResourceExtension(highContrast ? SystemColors.WindowBrushKey : "Esri_ControlBackgroundBrush")));
 		style.Triggers.Add(alternatingRowTrigger);
+		DataTrigger typeHeader = new DataTrigger { Binding = new Binding("IsTypeHeader"), Value = true };
+		typeHeader.Setters.Add(new Setter(Control.BackgroundProperty, new DynamicResourceExtension(highContrast ? SystemColors.WindowBrushKey : "Esri_ControlBackgroundBrush")));
+		typeHeader.Setters.Add(new Setter(FrameworkElement.MinHeightProperty, compact ? 28.0 : 34.0));
+		typeHeader.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(4, 3, 4, 3)));
+		typeHeader.Setters.Add(new Setter(UIElement.FocusableProperty, false));
+		typeHeader.Setters.Add(new Setter(Control.IsTabStopProperty, false));
+		style.Triggers.Add(typeHeader);
 		trigger.Setters.Add(new Setter(Control.BackgroundProperty, new DynamicResourceExtension(highContrast ? SystemColors.HighlightBrushKey : "Esri_BackgroundHoverSelectedBrush")));
 		if (highContrast)
 			trigger.Setters.Add(new Setter(Control.ForegroundProperty, new DynamicResourceExtension(SystemColors.HighlightTextBrushKey)));
@@ -1135,11 +1431,6 @@ public class EditorDockpaneView : UserControl
 		var row = new Grid();
 		foreach (RadioButton button in buttons)
 		{
-			if (row.ColumnDefinitions.Count > 0)
-			{
-				row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(SidebarFilterGap) });
-			}
-
 			Grid.SetColumn(button, row.ColumnDefinitions.Count);
 			row.ColumnDefinitions.Add(new ColumnDefinition());
 			button.Margin = new Thickness(0);
@@ -1155,8 +1446,9 @@ public class EditorDockpaneView : UserControl
 			Content = text,
 			Tag = viewKey ?? text,
 			GroupName = "TemplateView",
-			Margin = new Thickness(0, 0, compact ? 4 : 6, 0),
-			Padding = (compact ? new Thickness(8.0, 3.0, 8.0, 3.0) : new Thickness(10.0, 4.0, 10.0, 4.0)),
+			FontSize = 14,
+			Margin = new Thickness(0),
+			Padding = (compact ? new Thickness(8.0, 6.0, 8.0, 6.0) : new Thickness(10.0, 8.0, 10.0, 8.0)),
 			Style = CreateSegmentedRadioButtonStyle()
 		};
 		AutomationProperties.SetName(radioButton, viewKey ?? text);
@@ -1168,14 +1460,76 @@ public class EditorDockpaneView : UserControl
 		return radioButton;
 	}
 
+	private static Style CreateSearchDropdownButtonStyle()
+	{
+		Style style = new Style(typeof(Button));
+		style.Setters.Add(new Setter(Control.BackgroundProperty, Brushes.Transparent));
+		style.Setters.Add(new Setter(Control.ForegroundProperty, new DynamicResourceExtension("Esri_TextControlBrush")));
+		ControlTemplate template = new ControlTemplate(typeof(Button));
+		FrameworkElementFactory border = new FrameworkElementFactory(typeof(Border));
+		border.SetBinding(Border.BackgroundProperty, new Binding("Background") { RelativeSource = RelativeSource.TemplatedParent });
+		border.SetBinding(Border.BorderBrushProperty, new Binding("BorderBrush") { RelativeSource = RelativeSource.TemplatedParent });
+		border.SetBinding(Border.BorderThicknessProperty, new Binding("BorderThickness") { RelativeSource = RelativeSource.TemplatedParent });
+		FrameworkElementFactory content = new FrameworkElementFactory(typeof(ContentPresenter));
+		content.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+		content.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+		border.AppendChild(content);
+		template.VisualTree = border;
+		style.Setters.Add(new Setter(Control.TemplateProperty, template));
+		Trigger hover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
+		hover.Setters.Add(new Setter(Control.BackgroundProperty, new DynamicResourceExtension("Esri_BackgroundHoverSelectedBrush")));
+		style.Triggers.Add(hover);
+		Trigger disabled = new Trigger { Property = UIElement.IsEnabledProperty, Value = false };
+		disabled.Setters.Add(new Setter(UIElement.OpacityProperty, 0.45));
+		style.Triggers.Add(disabled);
+		return style;
+	}
+
+	private static Style CreateHistoryRemoveButtonStyle()
+	{
+		Style style = new Style(typeof(Button));
+		style.Setters.Add(new Setter(Control.BackgroundProperty, Brushes.Transparent));
+		style.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(0)));
+		ControlTemplate template = new ControlTemplate(typeof(Button));
+		FrameworkElementFactory content = new FrameworkElementFactory(typeof(ContentPresenter));
+		content.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+		content.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+		template.VisualTree = content;
+		style.Setters.Add(new Setter(Control.TemplateProperty, template));
+		return style;
+	}
+
+	private static Style CreateHistoryRowButtonStyle()
+	{
+		Style style = new Style(typeof(Button));
+		style.Setters.Add(new Setter(Control.BackgroundProperty, Brushes.Transparent));
+		style.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(0)));
+		style.Setters.Add(new Setter(Control.ForegroundProperty, new DynamicResourceExtension("Esri_TextControlBrush")));
+		ControlTemplate template = new ControlTemplate(typeof(Button));
+		FrameworkElementFactory border = new FrameworkElementFactory(typeof(Border));
+		border.SetBinding(Border.BackgroundProperty, new Binding("Background") { RelativeSource = RelativeSource.TemplatedParent });
+		FrameworkElementFactory content = new FrameworkElementFactory(typeof(ContentPresenter));
+		content.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Left);
+		content.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+		content.SetBinding(FrameworkElement.MarginProperty, new Binding("Padding") { RelativeSource = RelativeSource.TemplatedParent });
+		border.AppendChild(content);
+		template.VisualTree = border;
+		style.Setters.Add(new Setter(Control.TemplateProperty, template));
+		Trigger hover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
+		hover.Setters.Add(new Setter(Control.BackgroundProperty, new DynamicResourceExtension("Esri_BackgroundHoverSelectedBrush")));
+		style.Triggers.Add(hover);
+		return style;
+	}
+
 	private static Style CreateSegmentedRadioButtonStyle()
 	{
 		bool highContrast = IsHighContrastTheme;
 		Style style = new Style(typeof(RadioButton));
 		style.Setters.Add(new Setter(Control.ForegroundProperty, new DynamicResourceExtension(highContrast ? SystemColors.WindowTextBrushKey : "Esri_TextControlBrush")));
-		style.Setters.Add(new Setter(Control.BackgroundProperty, new DynamicResourceExtension(highContrast ? SystemColors.WindowBrushKey : "Esri_ControlBackgroundBrush")));
-		style.Setters.Add(new Setter(Control.BorderBrushProperty, new DynamicResourceExtension(highContrast ? SystemColors.WindowTextBrushKey : "Esri_BorderBrush")));
-		style.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(1.0)));
+		style.Setters.Add(new Setter(Control.BackgroundProperty, Brushes.Transparent));
+		style.Setters.Add(new Setter(Control.BorderBrushProperty, Brushes.Transparent));
+		style.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(0)));
+		style.Setters.Add(new Setter(FrameworkElement.FocusVisualStyleProperty, null));
 		ControlTemplate controlTemplate = new ControlTemplate(typeof(RadioButton));
 		FrameworkElementFactory frameworkElementFactory = new FrameworkElementFactory(typeof(Border));
 		frameworkElementFactory.SetValue(Border.CornerRadiusProperty, new CornerRadius(0.0));
@@ -1191,42 +1545,38 @@ public class EditorDockpaneView : UserControl
 		{
 			RelativeSource = RelativeSource.TemplatedParent
 		});
-		FrameworkElementFactory frameworkElementFactory2 = new FrameworkElementFactory(typeof(ContentPresenter));
-		frameworkElementFactory2.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Center);
-		frameworkElementFactory2.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
-		frameworkElementFactory2.SetBinding(FrameworkElement.MarginProperty, new Binding("Padding")
-		{
-			RelativeSource = RelativeSource.TemplatedParent
-		});
-		frameworkElementFactory.AppendChild(frameworkElementFactory2);
+		FrameworkElementFactory labelAndUnderline = new FrameworkElementFactory(typeof(StackPanel));
+		labelAndUnderline.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+		labelAndUnderline.SetValue(FrameworkElement.MarginProperty, new Thickness(10, 0, 10, 0));
+		FrameworkElementFactory label = new FrameworkElementFactory(typeof(ContentPresenter));
+		label.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+		label.SetValue(FrameworkElement.MarginProperty, new Thickness(0, 8, 0, 6));
+		labelAndUnderline.AppendChild(label);
+		FrameworkElementFactory underline = new FrameworkElementFactory(typeof(Border));
+		underline.Name = "TabUnderline";
+		underline.SetValue(Border.BackgroundProperty, Brushes.Transparent);
+		underline.SetValue(FrameworkElement.HeightProperty, 2.0);
+		underline.SetValue(FrameworkElement.MarginProperty, new Thickness(0));
+		labelAndUnderline.AppendChild(underline);
+		frameworkElementFactory.AppendChild(labelAndUnderline);
 		controlTemplate.VisualTree = frameworkElementFactory;
 		style.Setters.Add(new Setter(Control.TemplateProperty, controlTemplate));
 		Trigger hover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
-		hover.Setters.Add(new Setter(Control.BackgroundProperty, new DynamicResourceExtension(highContrast ? SystemColors.HighlightBrushKey : "Esri_BackgroundHoverSelectedBrush")));
-		if (highContrast)
-			hover.Setters.Add(new Setter(Control.ForegroundProperty, new DynamicResourceExtension(SystemColors.HighlightTextBrushKey)));
-		style.Triggers.Add(hover);
+		hover.Setters.Add(new Setter(Control.BackgroundProperty, Brushes.Transparent));
+		hover.Setters.Add(new Setter(Control.ForegroundProperty, new DynamicResourceExtension(highContrast ? SystemColors.HighlightTextBrushKey : SystemColors.HighlightBrushKey)));
 		Trigger trigger = new Trigger
 		{
 			Property = ToggleButton.IsCheckedProperty,
 			Value = true
 		};
-		trigger.Setters.Add(new Setter(Control.BackgroundProperty, new DynamicResourceExtension(highContrast ? SystemColors.HighlightBrushKey : "Esri_BackgroundHoverSelectedBrush")));
-		trigger.Setters.Add(new Setter(Control.ForegroundProperty, new DynamicResourceExtension(highContrast ? SystemColors.HighlightTextBrushKey : "Esri_TextControlBrush")));
-		trigger.Setters.Add(new Setter(Control.BorderBrushProperty, new DynamicResourceExtension(highContrast ? SystemColors.HighlightTextBrushKey : SystemColors.HighlightBrushKey)));
-		style.Triggers.Add(trigger);
+		trigger.Setters.Add(new Setter(Control.BackgroundProperty, Brushes.Transparent));
+		trigger.Setters.Add(new Setter(Border.BackgroundProperty, new DynamicResourceExtension(highContrast ? SystemColors.HighlightTextBrushKey : SystemColors.HighlightBrushKey), "TabUnderline"));
+		trigger.Setters.Add(new Setter(Control.FontWeightProperty, FontWeights.SemiBold));
+		controlTemplate.Triggers.Add(trigger);
+		style.Triggers.Add(hover);
 		Trigger focusTrigger = new Trigger { Property = UIElement.IsKeyboardFocusedProperty, Value = true };
-		focusTrigger.Setters.Add(new Setter(Control.BorderBrushProperty, new DynamicResourceExtension(SystemColors.HighlightBrushKey)));
-		focusTrigger.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(2)));
-		style.Triggers.Add(focusTrigger);
-		if (highContrast)
-		{
-			MultiTrigger selectedFocus = new MultiTrigger();
-			selectedFocus.Conditions.Add(new Condition(ToggleButton.IsCheckedProperty, true));
-			selectedFocus.Conditions.Add(new Condition(UIElement.IsKeyboardFocusedProperty, true));
-			selectedFocus.Setters.Add(new Setter(Control.BorderBrushProperty, new DynamicResourceExtension(SystemColors.HighlightTextBrushKey)));
-			style.Triggers.Add(selectedFocus);
-		}
+		focusTrigger.Setters.Add(new Setter(Border.BackgroundProperty, new DynamicResourceExtension(SystemColors.HighlightBrushKey), "TabUnderline"));
+		controlTemplate.Triggers.Add(focusTrigger);
 		return style;
 	}
 }

@@ -9,7 +9,7 @@ internal sealed class ChildRowIndentConverter : IValueConverter
 {
 	public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
 	{
-		return value is true ? new Thickness(18, 0, 0, 0) : new Thickness(0);
+		return new Thickness(value is int level ? 18 * Math.Max(0, level) : 0, 0, 12, 0);
 	}
 
 	public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)

@@ -117,6 +117,7 @@ internal sealed class TemplateEditorSettings
 
 	public bool UseSidebarDockpaneLayout { get; set; } = true;
 
+
 	public bool EnableContinuousPlacementMode { get; set; }
 
 	public List<string> SymbolRotationFieldNames { get; set; } = new List<string> { "ROTATION", "SYMBOLROTATION", "SYMBOL_ROTATION", "ANGLE" };
@@ -158,6 +159,8 @@ internal sealed class TemplateEditorSettings
 	public int MaxRecentTemplates { get; set; } = 15;
 
 	public List<string> RecentTemplateKeys { get; set; } = new List<string>();
+
+	public List<string> RecentTemplateSearches { get; set; } = new List<string>();
 
 	public List<PlacementAttributeOverrideValue> SessionAttributeOverrides { get; set; } = new List<PlacementAttributeOverrideValue>();
 
@@ -251,6 +254,11 @@ internal sealed class TemplateEditorSettings
 		MaxRecentTemplates = Math.Max(1, Math.Min(50, MaxRecentTemplates));
 		FavouriteTemplateKeys ??= new List<string>();
 		RecentTemplateKeys ??= new List<string>();
+		RecentTemplateSearches = (RecentTemplateSearches ?? new List<string>())
+			.Where(search => !string.IsNullOrWhiteSpace(search))
+			.Select(search => search.Trim())
+			.Distinct(StringComparer.OrdinalIgnoreCase)
+			.Take(10).ToList();
 		SessionAttributeOverrides = PlacementAttributeOverrideService.NormalizeOverrides(SessionAttributeOverrides);
 	}
 

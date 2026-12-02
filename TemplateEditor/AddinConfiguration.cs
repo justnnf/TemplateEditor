@@ -239,6 +239,32 @@ internal static class AddinConfiguration
 		}
 	}
 
+	public static void RecordRecentTemplateSearch(string query)
+	{
+		string search = query?.Trim();
+		if (string.IsNullOrWhiteSpace(search) || Settings == null) return;
+		Settings.RecentTemplateSearches ??= new List<string>();
+		Settings.RecentTemplateSearches.RemoveAll(item => string.Equals(item, search, StringComparison.OrdinalIgnoreCase));
+		Settings.RecentTemplateSearches.Insert(0, search);
+		if (Settings.RecentTemplateSearches.Count > 10)
+			Settings.RecentTemplateSearches.RemoveRange(10, Settings.RecentTemplateSearches.Count - 10);
+		SaveUserSettings();
+	}
+
+	public static void ClearRecentTemplateSearches()
+	{
+		if (Settings == null) return;
+		Settings.RecentTemplateSearches?.Clear();
+		SaveUserSettings();
+	}
+
+	public static void RemoveRecentTemplateSearch(string query)
+	{
+		if (Settings?.RecentTemplateSearches == null) return;
+		Settings.RecentTemplateSearches.RemoveAll(item => string.Equals(item, query, StringComparison.OrdinalIgnoreCase));
+		SaveUserSettings();
+	}
+
 	private static void LoadBuiltInDefaults()
 	{
 		// These values used to live in TemplateEditor.dll.config. Keeping immutable
