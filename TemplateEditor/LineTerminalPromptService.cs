@@ -44,7 +44,7 @@ internal static class LineTerminalPromptService
 		catch (Exception exception)
 		{
 			LogService.LogException("Could not inspect devices and terminals at the line endpoint.", exception);
-			DialogService.ShowToast("Terminal choices could not be loaded. The line can still be placed without an endpoint terminal.", "Template Editor", FeedbackSeverity.Warning);
+			DialogService.ShowToast("Could not load terminals. You can still place the line.", "Template Editor", FeedbackSeverity.Warning);
 			return null;
 		}
 		if (device == null || !ReferenceEquals(MapView.Active, map) || FrameworkApplication.CurrentTool != tool)
@@ -57,11 +57,11 @@ internal static class LineTerminalPromptService
 			return 0; // The Utility Network terminal domain uses 0 for None.
 		}
 		List<string> labels = terminals.Select(t => t.Name).ToList();
-		labels.Add("None (no terminal)");
+		labels.Add("No terminal");
 		string title = $"{endName} terminal";
-		string prompt = $"Choose the terminal on {device.Label} for the {endName.ToLowerInvariant()} end.";
+		string prompt = $"Device\n{device.Label}";
 		int? terminalIndex = PlacementMapPrompt.UseMap && map != null
-			? await PlacementMapPrompt.ChooseAsync(map, title, prompt, labels)
+			? await PlacementMapPrompt.ChooseAsync(map, title, prompt, labels, confirmLabel: "Use terminal")
 			: Choose(title, prompt, labels);
 		return terminalIndex.HasValue ? (terminalIndex.Value == terminals.Count ? 0 : terminals[terminalIndex.Value].Id) : null;
 	}
@@ -75,7 +75,7 @@ internal static class LineTerminalPromptService
 
 	private static int? Choose(string title, string prompt, IReadOnlyList<string> labels)
 	{
-		CandidateChoiceDialog dialog = new CandidateChoiceDialog(title, prompt, labels);
+		CandidateChoiceDialog dialog = new CandidateChoiceDialog(title, prompt, labels, confirmLabel: "Use terminal");
 		if (Application.Current?.MainWindow is Window owner)
 		{
 			dialog.Owner = owner;

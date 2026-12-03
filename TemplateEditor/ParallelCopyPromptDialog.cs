@@ -43,7 +43,7 @@ internal sealed class ParallelCopyPromptDialog : ArcGIS.Desktop.Framework.Contro
 	private ParallelCopyPromptDialog(double defaultOffsetDistance, bool defaultLeftSide, Action<bool> completeInMap = null)
 	{
 		_completeInMap = completeInMap;
-		base.Title = "Create Parallel Copy";
+		base.Title = "Parallel Copy";
 		base.Width = 304;
 		base.SizeToContent = SizeToContent.Height;
 		base.ResizeMode = ResizeMode.NoResize;
@@ -158,12 +158,12 @@ internal sealed class ParallelCopyPromptDialog : ArcGIS.Desktop.Framework.Contro
 		ParallelCopyPromptDialog dialog = null;
 		try
 		{
-			bool accepted = await PlacementMapPrompt.ShowAsync(map, "Create Parallel Copy", finish =>
+			bool accepted = await PlacementMapPrompt.ShowAsync(map, "Parallel Copy", finish =>
 			{
 				dialog = new ParallelCopyPromptDialog(distance, leftSide, finish);
 				var content = (FrameworkElement)dialog.Content;
 				dialog.Content = null;
-				content.Margin = new Thickness(0, 4, 0, 0);
+				content.Margin = new Thickness(0);
 				content.Loaded += (_, _) => dialog.QueuePreviewRefresh();
 				return content;
 			});
@@ -259,7 +259,7 @@ internal sealed class ParallelCopyPromptDialog : ArcGIS.Desktop.Framework.Contro
 	{
 		if (!TryParsePositiveDistance(_offsetTextBox.Text, out var distance))
 		{
-			DialogService.Show("Enter a positive offset distance.", "Template Editor");
+			DialogService.Show("Enter a distance greater than 0 m.", "Template Editor");
 			return;
 		}
 		OffsetDistance = distance;

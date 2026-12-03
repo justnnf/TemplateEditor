@@ -1,4 +1,4 @@
-# Template Editor 3.4.0
+# Template Editor 3.4.1
 
 Template Editor is an ArcGIS Pro 3.5.9 add-in for placing configured utility templates from a JSON configuration file. It supports simple feature templates, grouped template layouts, non-spatial table records, placement previews, line splitting, parallel copy workflows, and Utility Network association prompts.
 
@@ -42,7 +42,7 @@ dotnet build TemplateEditor.csproj -c Release
 
 Personal preferences are in **Project > Options > Template Editor > Appearance & feedback** and **Find Asset**. The ribbon **Settings** button opens template source, placement configuration, and session overrides under **Attribute Overrides**. Placement Test is off by default; enable it under **Project > Options > Template Editor > Advanced**, then reopen Template Settings.
 
-Every normal build also copies the package to `Release` with the version from `TemplateEditor.csproj`. For version 3.4.0, the file is `Release/TemplateEditor.ArcPro.3.5.v.3.4.0.esriAddinX`. A Debug build also installs the add-in locally by default; pass `-p:AutoDeployArcGISAddIn=false` to build Debug without installing it.
+Every normal build also copies the package to `Release` with the version from `TemplateEditor.csproj`. For version 3.4.1, the file is `Release/TemplateEditor.ArcPro.3.5.v.3.4.1.esriAddinX`. A Debug build also installs the add-in locally by default; pass `-p:AutoDeployArcGISAddIn=false` to build Debug without installing it.
 
 Use an explicit MSBuild target when needed:
 
@@ -129,7 +129,7 @@ Template type behavior:
 - Group templates create all configured parts together.
 - Expanded group parts create only the selected part.
 
-Right-click a template to place it continuously, mirror its configured geometry, or set one-time attribute overrides. Continuous placement keeps the selected tool active after a successful placement until you stop it.
+Right-click a template to place it continuously, mirror its configured geometry, or set attribute overrides. With continuous placement on, **Place With Overrides** applies those values to each placement until you stop continuous placement or select a different template. With continuous placement off, the values apply to the next placement.
 
 For Utility Network line sketches, the add-in uses the device each endpoint snaps to. It prompts for that device's terminal after the first vertex and at the final vertex, using the junction-edge rules for the selected line asset type. An endpoint without a valid device snap has no terminal prompt. The From and To choices follow the first and last sketch vertices and are written to the line's terminal fields when it is created. Canceling a choice leaves that endpoint's terminal at the template default. These prompts apply to line sketches; parallel copy uses its existing placement workflow.
 
@@ -210,7 +210,7 @@ Template Editor supports two override scopes:
 - Session overrides: configured in Settings and applied across placements.
 - One-time placement overrides: opened from the template context workflow and applied only to the next placement.
 
-Override definitions and session selections are saved in `user-settings.json`. Favorites for one-time overrides are saved in:
+Override definitions and session selections are saved in `user-settings.json`. Favorites for placement overrides are saved in:
 
 ```text
 %APPDATA%\TemplateEditor\placement-override-favourites.json

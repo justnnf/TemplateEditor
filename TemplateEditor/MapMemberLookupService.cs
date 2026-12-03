@@ -31,7 +31,7 @@ internal static class MapMemberLookupService
 		}
 
 		IEnumerable<FeatureLayer> layers = map.GetLayersAsFlattenedList().OfType<FeatureLayer>();
-		return subtypeLayerName == null
+		return string.IsNullOrWhiteSpace(subtypeLayerName)
 			? layers.FirstOrDefault(layer => NamesMatch(layer.Name, groupLayerName))
 			: layers.FirstOrDefault(layer =>
 				NamesMatch(layer.Name, subtypeLayerName) &&
@@ -58,7 +58,7 @@ internal static class MapMemberLookupService
 		}
 
 		IEnumerable<StandaloneTable> tables = map.GetStandaloneTablesAsFlattenedList().OfType<StandaloneTable>();
-		return subtypeLayerName == null
+		return string.IsNullOrWhiteSpace(subtypeLayerName)
 			? tables.FirstOrDefault(table => NamesMatch(table.Name, groupLayerName))
 			: tables.FirstOrDefault(table =>
 				NamesMatch(table.Name, subtypeLayerName) &&

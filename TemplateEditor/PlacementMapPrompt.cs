@@ -1,6 +1,7 @@
 using System;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
@@ -34,7 +35,7 @@ internal static class PlacementMapPrompt
     }
 
     public static async Task<int?> ChooseAsync(MapView map, string title, string message,
-        System.Collections.Generic.IReadOnlyList<string> labels, Action<int> selectionChanged = null)
+        System.Collections.Generic.IReadOnlyList<string> labels, Action<int> selectionChanged = null, string confirmLabel = "Select")
     {
         ListBox choices = null;
         bool accepted = await ShowAsync(map, title, finish =>
@@ -47,7 +48,7 @@ internal static class PlacementMapPrompt
                 if (choices.SelectedIndex >= 0)
                     selectionChanged?.Invoke(choices.SelectedIndex);
             };
-            return Form(message, choices, "Use Selected", "Cancel", finish,
+            return Form(message, choices, confirmLabel, "Cancel", finish,
                 () => choices.SelectedIndex >= 0);
         }, width: selectionChanged == null ? 280 : 400);
         return accepted ? choices.SelectedIndex : null;
@@ -65,6 +66,7 @@ internal static class PlacementMapPrompt
         var label = new FrameworkElementFactory(typeof(TextBlock));
         label.SetBinding(TextBlock.TextProperty, new Binding());
         label.SetValue(TextBlock.TextWrappingProperty, TextWrapping.Wrap);
+        label.SetValue(FrameworkElement.MarginProperty, new Thickness(4, 3, 4, 3));
         choices.ItemTemplate = new DataTemplate { VisualTree = label };
     }
 
@@ -72,12 +74,12 @@ internal static class PlacementMapPrompt
     {
         CheckBox start = null;
         CheckBox end = null;
-        bool accepted = await ShowAsync(map, "Split Underlying Line", finish =>
+        bool accepted = await ShowAsync(map, "Split Existing Lines", finish =>
         {
             var choices = new StackPanel();
             if (hasStart)
             {
-                start = new CheckBox { Content = "Insert/start point", IsChecked = true };
+                start = new CheckBox { Content = "Start point", IsChecked = true, Margin = new Thickness(0, 0, 0, 4) };
                 choices.Children.Add(start);
             }
             if (hasEnd)
@@ -85,8 +87,8 @@ internal static class PlacementMapPrompt
                 end = new CheckBox { Content = "End point", IsChecked = true };
                 choices.Children.Add(end);
             }
-            return Form("Choose which points on the placed line should split the underlying line.",
-                choices, "Continue", "Skip", finish);
+            return Form("Choose where to split the existing lines.",
+                choices, "Split", "Skip", finish);
         });
         return accepted ? (start?.IsChecked == true, end?.IsChecked == true) : default;
     }
@@ -114,10 +116,19 @@ internal static class PlacementMapPrompt
 
             var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             double mapWidth = map.GetViewSize().Width;
-            double contentWidth = mapWidth > 64 ? Math.Min(width, mapWidth - 48) : width;
+            double contentWidth = mapWidth > 64 ? Math.Min(width, mapWidth - 56) : width;
             var previousFocus = Keyboard.FocusedElement;
-            var panel = new StackPanel { Width = contentWidth, Margin = new Thickness(8) };
-            panel.Children.Add(new TextBlock { Text = title, FontWeight = FontWeights.SemiBold });
+            var panel = new StackPanel { Width = contentWidth, Margin = new Thickness(12) };
+            var heading = new TextBlock
+            {
+                Text = title,
+                FontSize = 14,
+                FontWeight = FontWeights.SemiBold,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 0, 0, 8)
+            };
+            AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level1);
+            panel.Children.Add(heading);
             panel.Children.Add(buildContent(result => answer.TrySetResult(result)));
 
             var border = new Grid { Focusable = true };
@@ -187,7 +198,7 @@ internal static class PlacementMapPrompt
         {
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(8),
-            Opacity = SystemParameters.HighContrast ? 1 : 0.76,
+            Opacity = SystemParameters.HighContrast ? 1 : 0.95,
             IsHitTestVisible = false
         };
         surface.SetResourceReference(Border.BackgroundProperty, "Esri_ControlBackgroundBrush");
@@ -202,15 +213,16 @@ internal static class PlacementMapPrompt
         var messageScroll = new ScrollViewer
         {
             MaxHeight = 200,
-            Margin = new Thickness(0, 4, 0, 2),
+            Margin = new Thickness(0, 0, 0, 8),
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             Focusable = false,
-            Content = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap }
+            Content = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, FontSize = 12, LineHeight = 17 }
         };
         System.Windows.Automation.AutomationProperties.SetName(messageScroll, "Prompt details");
         messageScroll.ScrollChanged += (_, _) => messageScroll.Focusable = messageScroll.ScrollableHeight > 0;
-        panel.Children.Add(messageScroll);
+        if (!string.IsNullOrWhiteSpace(message))
+            panel.Children.Add(messageScroll);
         if (input != null)
             panel.Children.Add(input);
 
@@ -229,7 +241,7 @@ internal static class PlacementMapPrompt
         {
             Columns = 2,
             HorizontalAlignment = HorizontalAlignment.Stretch,
-            Margin = new Thickness(0, 6, 0, 0)
+            Margin = new Thickness(0, 10, 0, 0)
         };
         row.Children.Add(MakeButton(cancelLabel, cancelClick, new Thickness(0, 0, 4, 0)));
         row.Children.Add(MakeButton(confirmLabel, confirmClick, new Thickness(4, 0, 0, 0)));
@@ -241,11 +253,11 @@ internal static class PlacementMapPrompt
         var button = new Button
         {
             Content = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center },
-            MinHeight = 28,
+            MinHeight = 30,
             Margin = margin,
             HorizontalAlignment = HorizontalAlignment.Stretch,
             VerticalAlignment = VerticalAlignment.Stretch,
-            Padding = new Thickness(4, 0, 4, 0)
+            Padding = new Thickness(6, 4, 6, 4)
         };
         System.Windows.Automation.AutomationProperties.SetName(button, label);
         button.SetResourceReference(FrameworkElement.StyleProperty, "Esri_Button");

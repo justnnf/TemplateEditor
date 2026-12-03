@@ -33,7 +33,7 @@ internal sealed class LineSplitChoiceDialog : ArcGIS.Desktop.Framework.Controls.
 	public LineSplitChoiceDialog(IEnumerable<string> options)
 	{
 		List<string> list = options?.ToList() ?? new List<string>();
-		base.Title = "Split Underlying Line";
+		base.Title = "Split Existing Lines";
 		base.Width = 380.0;
 		base.SizeToContent = SizeToContent.Height;
 		base.WindowStartupLocation = WindowStartupLocation.Manual;
@@ -45,7 +45,7 @@ internal sealed class LineSplitChoiceDialog : ArcGIS.Desktop.Framework.Controls.
 		base.FontSize = 12.0;
 		_startCheckBox = (list.Contains("Start") ? new CheckBox
 		{
-			Content = "Insert/start point",
+			Content = "Start point",
 			IsChecked = true,
 			Margin = new Thickness(0.0, 8.0, 0.0, 0.0),
 			Foreground = PrimaryTextBrush
@@ -73,7 +73,7 @@ internal sealed class LineSplitChoiceDialog : ArcGIS.Desktop.Framework.Controls.
 		};
 		stackPanel.Children.Add(new TextBlock
 		{
-			Text = "Choose which point on the placed line should split the existing underlying line.",
+			Text = "Choose where to split the existing lines.",
 			TextWrapping = TextWrapping.Wrap,
 			Foreground = PrimaryTextBrush,
 			MaxWidth = 340.0
@@ -108,7 +108,7 @@ internal sealed class LineSplitChoiceDialog : ArcGIS.Desktop.Framework.Controls.
 		Button button2 = new Button
 		{
 			Margin = new Thickness(4, 0, 0, 0),
-			Content = "Apply",
+			Content = "Split",
 			MinWidth = 88.0,
 			Padding = new Thickness(12.0, 4.0, 12.0, 4.0),
 			Style = CreateButtonStyle()

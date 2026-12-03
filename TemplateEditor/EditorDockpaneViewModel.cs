@@ -196,7 +196,7 @@ internal class EditorDockpaneViewModel : DockPane
 
 	public ICommand ReloadConfigCommand { get; }
 
-	public ICommand ToggleFavouriteCommand { get; }
+	public ICommand UpdateTemplateListCommand { get; }
 
 	public ICommand ActivateContinuousPlacementCommand { get; }
 
@@ -349,11 +349,17 @@ internal class EditorDockpaneViewModel : DockPane
 			AddinConfiguration.SetPlacementMirrorMode(PlacementMirrorMode.None);
 		}
 		AddinConfiguration.SetSelectedTemplate(template);
-		NotifyPropertyChanged<DisplayTemplate>((Expression<Func<DisplayTemplate>>)(() => SelectedTemplate));
-		NotifyPropertyChanged<string>((Expression<Func<string>>)(() => SelectedTemplateStatus));
+		NotifyTemplateCardSelection();
 		NotifyPropertyChanged<string>((Expression<Func<string>>)(() => PlacementOptionsStatus));
 		NotifyFooterStatus();
 		SetPlacementStatusCore((template == null) ? ReadyPlacementStatus : ("Selected: " + GetPlacementStatusTemplateText(template) + ". Click the map to place."));
+	}
+
+	private void NotifyTemplateCardSelection()
+	{
+		UpdateBrowseSelection(_browseTreeRoots, _selectedTemplate?.UniqueKey);
+		NotifyPropertyChanged(() => SelectedTemplate);
+		NotifyPropertyChanged(() => SelectedTemplateStatus);
 	}
 
 	private static void ActivateTemplate(DisplayTemplate selectedTemplate)
@@ -459,7 +465,7 @@ internal class EditorDockpaneViewModel : DockPane
 		{
 			ReloadTemplateConfig();
 		});
-		ToggleFavouriteCommand = new RelayCommand(ToggleFavourite);
+		UpdateTemplateListCommand = new RelayCommand(UpdateTemplateList);
 		ActivateContinuousPlacementCommand = new RelayCommand(ActivateContinuousPlacement);
 		StopContinuousPlacementCommand = new RelayCommand(delegate
 		{
@@ -468,7 +474,7 @@ internal class EditorDockpaneViewModel : DockPane
 		ActivateMirrorPlacementCommand = new RelayCommand(ActivateMirrorPlacement);
 		PlaceWithOverridesCommand = new RelayCommand(delegate (object parameter)
 		{
-			TaskObservationService.Forget(PlaceWithOverridesAsync(parameter), "One-time placement override setup failed.");
+			TaskObservationService.Forget(PlaceWithOverridesAsync(parameter), "Placement override setup failed.");
 		});
 		PlaceAtOffsetCommand = new RelayCommand(delegate (object parameter)
 		{
@@ -536,29 +542,28 @@ internal class EditorDockpaneViewModel : DockPane
 		}
 
 		DisplayTemplate previousTemplate = _selectedTemplate;
+		_selectedTemplate = template;
+		NotifyTemplateCardSelection();
+
 		bool confirmed = false;
 		try
 		{
-			if (ReferenceEquals(previousTemplate, template))
-				ApplySelectedTemplateState(template, resetMirrorMode: false);
-			else
-				SelectTemplate(template, resetMirrorMode: false, activateTemplate: false);
-
-			confirmed = await PlacementAttributeOverrideService.ConfigureOneTimePlacementOverridesAsync(template);
+			confirmed = await PlacementAttributeOverrideService.ConfigurePlacementOverridesAsync(template);
 			if (confirmed)
-			{
 				SelectTemplate(template);
-			}
 		}
 		catch (Exception exception)
 		{
-			LogService.LogException("Could not open one-time placement overrides for '" + template.DisplayName + "'.", exception);
+			LogService.LogException("Could not open placement overrides for '" + template.DisplayName + "'.", exception);
 			DialogService.Show("Placement overrides could not be opened.\n\n" + exception.Message, "Template Editor");
 		}
 		finally
 		{
-			if (!confirmed && !ReferenceEquals(previousTemplate, template) && ReferenceEquals(_selectedTemplate, template))
-				SelectTemplate(previousTemplate, resetMirrorMode: false, activateTemplate: false);
+			if (!confirmed && ReferenceEquals(_selectedTemplate, template))
+			{
+				_selectedTemplate = previousTemplate;
+				NotifyTemplateCardSelection();
+			}
 		}
 	}
 
@@ -915,6 +920,16 @@ internal class EditorDockpaneViewModel : DockPane
 		_expandedTypeGroups.Add("template:" + template.UniqueKey);
 	}
 
+	private static void UpdateBrowseSelection(IEnumerable<TemplateBrowseNode> nodes, string templateKey)
+	{
+		foreach (TemplateBrowseNode node in nodes)
+		{
+			if (!node.IsFolder)
+				node.IsSelected = string.Equals(node.Template.UniqueKey, templateKey, StringComparison.OrdinalIgnoreCase);
+			UpdateBrowseSelection(node.Children, templateKey);
+		}
+	}
+
 	private static bool BrowseTreeContains(IEnumerable<TemplateBrowseNode> nodes, string key) =>
 		key != null && nodes.Any(node => string.Equals(node.Template?.UniqueKey, key, StringComparison.OrdinalIgnoreCase) || BrowseTreeContains(node.Children, key));
 
@@ -939,7 +954,7 @@ internal class EditorDockpaneViewModel : DockPane
 	internal static void PostPlacementSummary(string summary, string details = null, bool warning = false)
 	{
 		CompleteTemplateSelectionAfterPlacement();
-		string message = (string.IsNullOrWhiteSpace(details) ? summary : (summary + " " + details.Replace('\n', ' ')));
+		string message = (string.IsNullOrWhiteSpace(details) ? summary : (summary + "\n" + details));
 		DialogService.ShowToast(message, "Template Editor", (!warning) ? FeedbackSeverity.Success : FeedbackSeverity.Warning);
 	}
 
@@ -1134,11 +1149,14 @@ internal class EditorDockpaneViewModel : DockPane
 		};
 	}
 
-	private void ToggleFavourite(object parameter)
+	private void UpdateTemplateList(object parameter)
 	{
 		if (parameter is DisplayTemplate displayTemplate)
 		{
-			AddinConfiguration.ToggleFavourite(displayTemplate.UniqueKey);
+			if (ShowRecentTemplates)
+				AddinConfiguration.RemoveRecentTemplate(displayTemplate.UniqueKey);
+			else
+				AddinConfiguration.ToggleFavourite(displayTemplate.UniqueKey);
 			BuildFavouriteAndRecentLists();
 			FilterTemplates();
 		}

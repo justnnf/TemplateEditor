@@ -34,17 +34,17 @@
           <Grid Margin="0,0,0,6"><Grid.ColumnDefinitions><ColumnDefinition Width="190"/><ColumnDefinition Width="100"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <TextBlock Text="Placed/source feature" VerticalAlignment="Center"/><TextBox x:Name="SourceColor" Grid.Column="1" Text="{Binding Draft.HintSourceColorHex, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Placed/source feature color"/>
             <Button x:Name="SourceSwatch" Grid.Column="2" Width="26" Height="22" Margin="8,0,0,0" Padding="0" VerticalAlignment="Center" BorderBrush="{DynamicResource Esri_BorderBrush}" BorderThickness="1" Tag="SourceColor" Click="ChooseColor" ToolTip="Choose placed/source feature color" AutomationProperties.Name="Choose placed/source feature color from preview swatch" AutomationProperties.HelpText="{Binding Text, ElementName=SourceColor}"/>
-            <Button Grid.Column="3" Content="Choose..." Tag="SourceColor" Click="ChooseColor" Margin="8,0,0,0"/>
+            <Button Grid.Column="3" Style="{DynamicResource Esri_Button}" Content="Choose..." Tag="SourceColor" Click="ChooseColor" Margin="8,0,0,0"/>
           </Grid>
           <Grid Margin="0,0,0,6"><Grid.ColumnDefinitions><ColumnDefinition Width="190"/><ColumnDefinition Width="100"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <TextBlock Text="Association target" VerticalAlignment="Center"/><TextBox x:Name="AssociationColor" Grid.Column="1" Text="{Binding Draft.HintAssociationTargetColorHex, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Association target color"/>
             <Button x:Name="AssociationSwatch" Grid.Column="2" Width="26" Height="22" Margin="8,0,0,0" Padding="0" VerticalAlignment="Center" BorderBrush="{DynamicResource Esri_BorderBrush}" BorderThickness="1" Tag="AssociationColor" Click="ChooseColor" ToolTip="Choose association target color" AutomationProperties.Name="Choose association target color from preview swatch" AutomationProperties.HelpText="{Binding Text, ElementName=AssociationColor}"/>
-            <Button Grid.Column="3" Content="Choose..." Tag="AssociationColor" Click="ChooseColor" Margin="8,0,0,0"/>
+            <Button Grid.Column="3" Style="{DynamicResource Esri_Button}" Content="Choose..." Tag="AssociationColor" Click="ChooseColor" Margin="8,0,0,0"/>
           </Grid>
           <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="190"/><ColumnDefinition Width="100"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <TextBlock Text="Split candidate" VerticalAlignment="Center"/><TextBox x:Name="SplitColor" Grid.Column="1" Text="{Binding Draft.HintSplitCandidateColorHex, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Split candidate color"/>
             <Button x:Name="SplitSwatch" Grid.Column="2" Width="26" Height="22" Margin="8,0,0,0" Padding="0" VerticalAlignment="Center" BorderBrush="{DynamicResource Esri_BorderBrush}" BorderThickness="1" Tag="SplitColor" Click="ChooseColor" ToolTip="Choose split candidate color" AutomationProperties.Name="Choose split candidate color from preview swatch" AutomationProperties.HelpText="{Binding Text, ElementName=SplitColor}"/>
-            <Button Grid.Column="3" Content="Choose..." Tag="SplitColor" Click="ChooseColor" Margin="8,0,0,0"/>
+            <Button Grid.Column="3" Style="{DynamicResource Esri_Button}" Content="Choose..." Tag="SplitColor" Click="ChooseColor" Margin="8,0,0,0"/>
           </Grid>
         </StackPanel>
       </GroupBox>
@@ -53,12 +53,12 @@
           <Grid Margin="0,0,0,6"><Grid.ColumnDefinitions><ColumnDefinition Width="190"/><ColumnDefinition Width="100"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <TextBlock Text="Preview fill/line" VerticalAlignment="Center"/><TextBox x:Name="PreviewFillColor" Grid.Column="1" Text="{Binding Draft.PreviewFillColorHex, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Preview fill and line color"/>
             <Button x:Name="PreviewFillSwatch" Grid.Column="2" Width="26" Height="22" Margin="8,0,0,0" Padding="0" VerticalAlignment="Center" BorderBrush="{DynamicResource Esri_BorderBrush}" BorderThickness="1" Tag="PreviewFillColor" Click="ChooseColor" ToolTip="Choose preview fill and line color" AutomationProperties.Name="Choose preview fill and line color from preview swatch" AutomationProperties.HelpText="{Binding Text, ElementName=PreviewFillColor}"/>
-            <Button Grid.Column="3" Content="Choose..." Tag="PreviewFillColor" Click="ChooseColor" Margin="8,0,0,0"/>
+            <Button Grid.Column="3" Style="{DynamicResource Esri_Button}" Content="Choose..." Tag="PreviewFillColor" Click="ChooseColor" Margin="8,0,0,0"/>
           </Grid>
           <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="190"/><ColumnDefinition Width="100"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <TextBlock Text="Preview outline" VerticalAlignment="Center"/><TextBox x:Name="PreviewOutlineColor" Grid.Column="1" Text="{Binding Draft.PreviewOutlineColorHex, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Preview outline color"/>
             <Button x:Name="PreviewOutlineSwatch" Grid.Column="2" Width="26" Height="22" Margin="8,0,0,0" Padding="0" VerticalAlignment="Center" BorderBrush="{DynamicResource Esri_BorderBrush}" BorderThickness="1" Tag="PreviewOutlineColor" Click="ChooseColor" ToolTip="Choose preview outline color" AutomationProperties.Name="Choose preview outline color from preview swatch" AutomationProperties.HelpText="{Binding Text, ElementName=PreviewOutlineColor}"/>
-            <Button Grid.Column="3" Content="Choose..." Tag="PreviewOutlineColor" Click="ChooseColor" Margin="8,0,0,0"/>
+            <Button Grid.Column="3" Style="{DynamicResource Esri_Button}" Content="Choose..." Tag="PreviewOutlineColor" Click="ChooseColor" Margin="8,0,0,0"/>
           </Grid>
         </StackPanel>
       </GroupBox>

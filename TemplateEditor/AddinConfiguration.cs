@@ -64,12 +64,13 @@ internal static class AddinConfiguration
 
 	public static void SetSelectedTemplate(DisplayTemplate template)
 	{
+		PlacementAttributeOverrideService.ClearPendingPlacementOverridesUnlessSelected(template);
 		SelectedTemplate = template;
 	}
 
 	public static void ClearSelectedTemplate(bool resetMirrorMode = false)
 	{
-		SelectedTemplate = null;
+		SetSelectedTemplate(null);
 		if (resetMirrorMode)
 		{
 			PlacementMirrorMode = PlacementMirrorMode.None;
@@ -237,6 +238,12 @@ internal static class AddinConfiguration
 			}
 			SaveUserSettings();
 		}
+	}
+
+	public static void RemoveRecentTemplate(string key)
+	{
+		if (Settings?.RecentTemplateKeys?.RemoveAll(item => string.Equals(item, key, StringComparison.OrdinalIgnoreCase)) > 0)
+			SaveUserSettings();
 	}
 
 	public static void RecordRecentTemplateSearch(string query)

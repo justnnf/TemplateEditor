@@ -163,7 +163,7 @@ internal static class PlacementEnhancementService
 			}
 		}
 		result.RecordFailure();
-		await ShowMessageBoxAsync("Automatic split and association prompts were skipped because another Template Editor placement prompt is still open. Finish the open prompt, then review the placed feature's associations before continuing.", "Template Editor", MessageBoxButton.OK);
+		await ShowMessageBoxAsync("Another placement prompt is open.\n\nFinish it, then check the new feature for missed splits or associations.", "Template Editor", MessageBoxButton.OK);
 		return result;
 	}
 
@@ -182,7 +182,7 @@ internal static class PlacementEnhancementService
 			{
 				return;
 			}
-			await ShowMessageBoxAsync($"The automatic {stepName} step could not be completed.\n\n{ex.Message}\n\nTemplate Editor will continue with the next automatic placement step.", "Template Editor", MessageBoxButton.OK);
+			await ShowMessageBoxAsync($"Could not complete the automatic {stepName}.\n\n{ex.Message}\n\nPlacement continues.", "Automatic Step Failed", MessageBoxButton.OK);
 		}
 	}
 
@@ -212,7 +212,7 @@ internal static class PlacementEnhancementService
 				MapPoint splitAnchor = createdFeature.SplitPointOverride ?? createdFeature.Geometry as MapPoint;
 				if (splitAnchor != null)
 				{
-					await TryPromptForSingleSplitPointAsync(createdFeature, featuresCreatedByOperation, processedSplitPointKeys, splitAnchor, "Split underlying line at the original insert point?");
+					await TryPromptForSingleSplitPointAsync(createdFeature, featuresCreatedByOperation, processedSplitPointKeys, splitAnchor, "Split at the original insert point?");
 				}
 			}
 		}
@@ -257,11 +257,11 @@ internal static class PlacementEnhancementService
 			{
 				if (hasStartCandidate)
 				{
-					await TryPromptForSingleSplitPointAsync(createdFeature, featuresCreatedByOperation, processedSplitPointKeys, startPoint, "Split underlying line at the insert/start point?", startCandidates);
+					await TryPromptForSingleSplitPointAsync(createdFeature, featuresCreatedByOperation, processedSplitPointKeys, startPoint, "Split at the start point?", startCandidates);
 				}
 				else
 				{
-					await TryPromptForSingleSplitPointAsync(createdFeature, featuresCreatedByOperation, processedSplitPointKeys, endPoint, "Split underlying line at this line endpoint?", endCandidates);
+					await TryPromptForSingleSplitPointAsync(createdFeature, featuresCreatedByOperation, processedSplitPointKeys, endPoint, "Split at the end point?", endCandidates);
 				}
 				return;
 			}
@@ -281,11 +281,11 @@ internal static class PlacementEnhancementService
 			{
 				if (splitAtStart)
 				{
-					await TryPromptForSingleSplitPointAsync(createdFeature, featuresCreatedByOperation, processedSplitPointKeys, startPoint, "Split underlying line at the insert/start point?", startCandidates);
+					await TryPromptForSingleSplitPointAsync(createdFeature, featuresCreatedByOperation, processedSplitPointKeys, startPoint, "Split at the start point?", startCandidates);
 				}
 				if (splitAtEnd)
 				{
-					await TryPromptForSingleSplitPointAsync(createdFeature, featuresCreatedByOperation, processedSplitPointKeys, endPoint, "Split underlying line at this line endpoint?", endCandidates);
+					await TryPromptForSingleSplitPointAsync(createdFeature, featuresCreatedByOperation, processedSplitPointKeys, endPoint, "Split at the end point?", endCandidates);
 				}
 			}
 		}
@@ -315,7 +315,7 @@ internal static class PlacementEnhancementService
 		{
 			TrackProcessedSplitPoint(processedSplitPointKeys, splitPoint);
 		}
-		FeatureCandidate featureCandidate = ((splitCandidates.Count != 1) ? (await ChooseCandidateAsync(createdFeature, "Choose Line To Split", "Review the highlighted line and choose which one to split.", splitCandidates, isSplitCandidate: true)) : splitCandidates[0]);
+		FeatureCandidate featureCandidate = ((splitCandidates.Count != 1) ? (await ChooseCandidateAsync(createdFeature, "Choose a Line to Split", "Select a line to preview it on the map.", splitCandidates, isSplitCandidate: true)) : splitCandidates[0]);
 		FeatureCandidate splitCandidate = featureCandidate;
 		if (splitCandidate == null)
 		{
@@ -325,7 +325,7 @@ internal static class PlacementEnhancementService
 		{
 			using (await ShowCandidateContextAsync(createdFeature, splitCandidate, isSplitCandidate: true))
 			{
-				if (!(await ShowConfirmationAsync(message, "Template Editor", "Split Line", "Skip")))
+				if (!(await ShowConfirmationAsync(message + "\n\n" + splitCandidate.Label, "Split Existing Line", "Split", "Skip")))
 				{
 					return;
 				}
@@ -400,25 +400,25 @@ internal static class PlacementEnhancementService
 		{
 			if (settings.EnableStructuralAttachmentPrompts)
 			{
-				await PromptForMultipleAssociationsAsync(candidates: ExcludeExistingAssociationCandidates(candidates: await FindAssociationCandidatesAsync(createdFeature, featuresCreatedByOperation, settings.AssociationPlacementGroups, Enumerable.Empty<string>(), settings.StructuralAttachmentSearchDistance, (AssociationType)3, "Structural attachment", createdFeatureIsAssociationSource: true), createdFeature: createdFeature, existingAssociations: existingAssociations), createdFeature: createdFeature, title: "Create structural attachments?", prompt: "Create structural attachment associations for the nearby eligible features?");
+				await PromptForMultipleAssociationsAsync(candidates: ExcludeExistingAssociationCandidates(candidates: await FindAssociationCandidatesAsync(createdFeature, featuresCreatedByOperation, settings.AssociationPlacementGroups, Enumerable.Empty<string>(), settings.StructuralAttachmentSearchDistance, (AssociationType)3, "Structural attachment", createdFeatureIsAssociationSource: true), createdFeature: createdFeature, existingAssociations: existingAssociations), createdFeature: createdFeature, title: "Structural Attachment", prompt: "Attach the features below to the placed structure.");
 			}
 			if (settings.EnableContainmentBoundaryPrompts && IsLineOrPolygonGeometry(createdFeature.Geometry))
 			{
-				await PromptForMultipleAssociationsAsync(candidates: ExcludeExistingAssociationCandidates(candidates: await FindAssociationCandidatesAsync(createdFeature, featuresCreatedByOperation, settings.AssociationPlacementGroups, Enumerable.Empty<string>(), settings.ContainmentBoundarySearchDistance, (AssociationType)2, "Contain in this structure container", createdFeatureIsAssociationSource: true, IsLineOrPointGeometry), createdFeature: createdFeature, existingAssociations: existingAssociations), createdFeature: createdFeature, title: "Create containment associations?", prompt: "Create containment associations for the nearby eligible features?");
+				await PromptForMultipleAssociationsAsync(candidates: ExcludeExistingAssociationCandidates(candidates: await FindAssociationCandidatesAsync(createdFeature, featuresCreatedByOperation, settings.AssociationPlacementGroups, Enumerable.Empty<string>(), settings.ContainmentBoundarySearchDistance, (AssociationType)2, "Contain in this structure container", createdFeatureIsAssociationSource: true, IsLineOrPointGeometry), createdFeature: createdFeature, existingAssociations: existingAssociations), createdFeature: createdFeature, title: "Containment", prompt: "Add the features below to the placed container.");
 			}
 		}
 		if (!useRuleCatalogSearchScope && !settings.AssociationPlacementGroups.Contains(groupName))
 		{
 			if (settings.EnableStructuralAttachmentPrompts && settings.StructuralAttachmentTargetGroups.Contains(groupName))
 			{
-				await PromptForMultipleAssociationsAsync(candidates: ExcludeExistingAssociationCandidates(candidates: await FindAssociationCandidatesAsync(createdFeature, featuresCreatedByOperation, settings.AssociationPlacementGroups, Enumerable.Empty<string>(), settings.StructuralAttachmentSearchDistance, (AssociationType)3, "Structural attachment", createdFeatureIsAssociationSource: true), createdFeature: createdFeature, existingAssociations: existingAssociations), createdFeature: createdFeature, title: "Create structural attachments?", prompt: "Create structural attachment associations for the nearby eligible features?");
+				await PromptForMultipleAssociationsAsync(candidates: ExcludeExistingAssociationCandidates(candidates: await FindAssociationCandidatesAsync(createdFeature, featuresCreatedByOperation, settings.AssociationPlacementGroups, Enumerable.Empty<string>(), settings.StructuralAttachmentSearchDistance, (AssociationType)3, "Structural attachment", createdFeatureIsAssociationSource: true), createdFeature: createdFeature, existingAssociations: existingAssociations), createdFeature: createdFeature, title: "Structural Attachment", prompt: "Attach the features below to the placed structure.");
 			}
 			if (settings.EnableContainmentBoundaryPrompts && IsContainmentContainerTarget(createdFeature, settings))
 			{
-				await PromptForMultipleAssociationsAsync(candidates: ExcludeExistingAssociationCandidates(candidates: await FindAssociationCandidatesAsync(createdFeature, featuresCreatedByOperation, settings.AssociationPlacementGroups, Enumerable.Empty<string>(), settings.ContainmentBoundarySearchDistance, (AssociationType)2, "Contain in this structure container", createdFeatureIsAssociationSource: true, IsLineOrPointGeometry), createdFeature: createdFeature, existingAssociations: existingAssociations), createdFeature: createdFeature, title: "Create containment associations?", prompt: "Create containment associations for the nearby eligible features?");
+				await PromptForMultipleAssociationsAsync(candidates: ExcludeExistingAssociationCandidates(candidates: await FindAssociationCandidatesAsync(createdFeature, featuresCreatedByOperation, settings.AssociationPlacementGroups, Enumerable.Empty<string>(), settings.ContainmentBoundarySearchDistance, (AssociationType)2, "Contain in this structure container", createdFeatureIsAssociationSource: true, IsLineOrPointGeometry), createdFeature: createdFeature, existingAssociations: existingAssociations), createdFeature: createdFeature, title: "Containment", prompt: "Add the features below to the placed container.");
 			}
 		}
-		else if ((!settings.EnableStructuralAttachmentPrompts || (createdFeatureIsLine && !settings.EnableLineAssociationPrompts && !settings.EnableLineStructuralAttachmentPrompts) || !(await PromptForAssociationAsync(candidates: ExcludeExistingAssociationCandidates(candidates: MergeUniqueCandidates(await FindAssociationCandidatesAsync(createdFeature, featuresCreatedByOperation, settings.StructuralAttachmentTargetGroups, settings.StructuralAttachmentTargetLayerNames, settings.StructuralAttachmentSearchDistance, (AssociationType)3, "Structural attachment"), await FindSelectedAssociationCandidatesAsync(createdFeature, featuresCreatedByOperation, (AssociationType)3, "Selected structural attachment")), createdFeature: createdFeature, existingAssociations: existingAssociations), createdFeature: createdFeature, singlePrompt: "Create structural attachment?", chooserPrompt: "Review the highlighted structural attachment candidate.")).WasCreated || !settings.StopAfterFirstSuccessfulAssociation) && (!settings.EnableJunctionJunctionConnectivityPrompts || createdFeatureIsLine || !(await PromptForAssociationAsync(candidates: ExcludeExistingAssociationCandidates(candidates: MergeUniqueCandidates(await FindAssociationCandidatesAsync(createdFeature, featuresCreatedByOperation, settings.JunctionJunctionConnectivityTargetGroups, settings.JunctionJunctionConnectivityTargetLayerNames, settings.JunctionJunctionConnectivitySearchDistance, (AssociationType)1, "Junction-junction connectivity"), await FindSelectedAssociationCandidatesAsync(createdFeature, featuresCreatedByOperation, (AssociationType)1, "Selected junction")), createdFeature: createdFeature, existingAssociations: existingAssociations), createdFeature: createdFeature, singlePrompt: "Create junction-junction connectivity association?", chooserPrompt: "Review the highlighted junction-junction connectivity candidate.")).WasCreated || !settings.StopAfterFirstSuccessfulAssociation) && (settings.EnableContainmentPointPrompts || settings.EnableContainmentBoundaryPrompts))
+		else if ((!settings.EnableStructuralAttachmentPrompts || (createdFeatureIsLine && !settings.EnableLineAssociationPrompts && !settings.EnableLineStructuralAttachmentPrompts) || !(await PromptForAssociationAsync(candidates: ExcludeExistingAssociationCandidates(candidates: MergeUniqueCandidates(await FindAssociationCandidatesAsync(createdFeature, featuresCreatedByOperation, settings.StructuralAttachmentTargetGroups, settings.StructuralAttachmentTargetLayerNames, settings.StructuralAttachmentSearchDistance, (AssociationType)3, "Structural attachment"), await FindSelectedAssociationCandidatesAsync(createdFeature, featuresCreatedByOperation, (AssociationType)3, "Selected structural attachment")), createdFeature: createdFeature, existingAssociations: existingAssociations), createdFeature: createdFeature, singlePrompt: "Structural Attachment", chooserPrompt: "Choose an attachment target.")).WasCreated || !settings.StopAfterFirstSuccessfulAssociation) && (!settings.EnableJunctionJunctionConnectivityPrompts || createdFeatureIsLine || !(await PromptForAssociationAsync(candidates: ExcludeExistingAssociationCandidates(candidates: MergeUniqueCandidates(await FindAssociationCandidatesAsync(createdFeature, featuresCreatedByOperation, settings.JunctionJunctionConnectivityTargetGroups, settings.JunctionJunctionConnectivityTargetLayerNames, settings.JunctionJunctionConnectivitySearchDistance, (AssociationType)1, "Junction-junction connectivity"), await FindSelectedAssociationCandidatesAsync(createdFeature, featuresCreatedByOperation, (AssociationType)1, "Selected junction")), createdFeature: createdFeature, existingAssociations: existingAssociations), createdFeature: createdFeature, singlePrompt: "Junction Connectivity", chooserPrompt: "Choose a junction to connect.")).WasCreated || !settings.StopAfterFirstSuccessfulAssociation) && (settings.EnableContainmentPointPrompts || settings.EnableContainmentBoundaryPrompts))
 		{
 			List<FeatureCandidate> containmentCandidates = new List<FeatureCandidate>();
 			if (settings.EnableContainmentPointPrompts && (!createdFeatureIsLine || settings.EnableLineAssociationPrompts || settings.EnableLineContainmentPointPrompts))
@@ -432,7 +432,7 @@ internal static class PlacementEnhancementService
 				list2.AddRange(await FindAssociationCandidatesAsync(createdFeature, featuresCreatedByOperation, settings.ContainmentBoundaryTargetGroups, settings.ContainmentBoundaryTargetLayerNames, settings.ContainmentBoundarySearchDistance, (AssociationType)2, "Containment in structure container", createdFeatureIsAssociationSource: false, IsLineOrPolygonGeometry));
 			}
 			IEnumerable<FeatureCandidate> first = containmentCandidates;
-			await PromptForAssociationAsync(candidates: ExcludeExistingAssociationCandidates(candidates: MergeUniqueCandidates(first, await FindSelectedAssociationCandidatesAsync(createdFeature, featuresCreatedByOperation, (AssociationType)2, "Selected containment target")), createdFeature: createdFeature, existingAssociations: existingAssociations), createdFeature: createdFeature, singlePrompt: "Create containment association?", chooserPrompt: "Review the highlighted containment candidate.");
+			await PromptForAssociationAsync(candidates: ExcludeExistingAssociationCandidates(candidates: MergeUniqueCandidates(first, await FindSelectedAssociationCandidatesAsync(createdFeature, featuresCreatedByOperation, (AssociationType)2, "Selected containment target")), createdFeature: createdFeature, existingAssociations: existingAssociations), createdFeature: createdFeature, singlePrompt: "Containment", chooserPrompt: "Choose a container.");
 		}
 	}
 
@@ -591,7 +591,7 @@ internal static class PlacementEnhancementService
 			return AssociationPromptResult.NotAttempted;
 		}
 		TemplateEditorSettings settings = AddinConfiguration.Settings;
-		FeatureCandidate featureCandidate = ((candidates.Count != 1) ? (await ChooseCandidateAsync(createdFeature, "Choose Association Target", chooserPrompt, candidates, isSplitCandidate: false)) : candidates[0]);
+		FeatureCandidate featureCandidate = ((candidates.Count != 1) ? (await ChooseCandidateAsync(createdFeature, singlePrompt, chooserPrompt, candidates, isSplitCandidate: false)) : candidates[0]);
 		FeatureCandidate chosenCandidate = featureCandidate;
 		if (chosenCandidate == null)
 		{
@@ -601,7 +601,7 @@ internal static class PlacementEnhancementService
 		{
 			using (await ShowCandidateContextAsync(createdFeature, chosenCandidate, isSplitCandidate: false))
 			{
-				if (!(await ShowConfirmationAsync(singlePrompt + "\n" + chosenCandidate.Label, "Template Editor", "Create Association", "Skip")))
+				if (!(await ShowConfirmationAsync(chosenCandidate.Label, singlePrompt, "Create association", "Skip")))
 				{
 					return AssociationPromptResult.NotAttempted;
 				}
@@ -616,7 +616,7 @@ internal static class PlacementEnhancementService
 		catch (Exception ex)
 		{
 			createdFeature.EnhancementResult?.RecordFailure();
-			await ShowMessageBoxAsync("The association could not be created.\n\n" + ex.Message, "Template Editor", MessageBoxButton.OK);
+			await ShowMessageBoxAsync(ex.Message, "Association Failed", MessageBoxButton.OK);
 			return AssociationPromptResult.Failed(chosenCandidate);
 		}
 	}
@@ -632,11 +632,11 @@ internal static class PlacementEnhancementService
 			return (await PromptForAssociationAsync(createdFeature, candidates, title, prompt)).WasCreated ? 1 : 0;
 		}
 		string candidateSummary = string.Join("\n", from featureCandidate in candidates.Take(12)
-													select "  - " + featureCandidate.Label);
-		string additionalText = ((candidates.Count > 12) ? $"\n  - {candidates.Count - 12} more..." : string.Empty);
+													select "\u2022 " + featureCandidate.Label);
+		string additionalText = ((candidates.Count > 12) ? $"\n+ {candidates.Count - 12} more" : string.Empty);
 		using (await ShowCandidateContextAsync(createdFeature, candidates, isSplitCandidate: false))
 		{
-			if (!(await ShowConfirmationAsync($"{prompt}\n\n{candidates.Count} candidate(s):\n{candidateSummary}{additionalText}", title, "Create Associations", "Skip")))
+			if (!(await ShowConfirmationAsync($"{prompt}\n\n{candidates.Count} candidates\n{candidateSummary}{additionalText}", title, "Create Associations", "Skip")))
 			{
 				return 0;
 			}
@@ -667,7 +667,7 @@ internal static class PlacementEnhancementService
 			createdFeature.EnhancementResult?.RecordFailure();
 			string displayedFailures = string.Join("\n", failures.Take(8));
 			string additionalFailureText = ((failures.Count > 8) ? $"\n\n{failures.Count - 8} more association failure(s) were not shown." : string.Empty);
-			await ShowMessageBoxAsync($"{createdCount} association(s) were created, but {failures.Count} failed.\n\n{displayedFailures}{additionalFailureText}", "Template Editor", MessageBoxButton.OK);
+			await ShowMessageBoxAsync($"Created: {createdCount}\nFailed: {failures.Count}\n\n{displayedFailures}{additionalFailureText}", "Association Results", MessageBoxButton.OK);
 		}
 		return createdCount;
 	}
@@ -1359,9 +1359,9 @@ internal static class PlacementEnhancementService
 			CandidateSelectionOverlay selectedOverlay = new CandidateSelectionOverlay(createdFeature, isSplitCandidate);
 			try
 			{
-				List<string> labels = candidates.Select((FeatureCandidate candidate, int index) => $"{index + 1}. {candidate.Label}").ToList();
+				List<string> labels = candidates.Select(candidate => candidate.Label).ToList();
 				await selectedOverlay.UpdateAsync(candidates[0]);
-				string message = prompt + "\n\nCandidates are ordered by proximity. The selected candidate is highlighted in yellow on the map.";
+				string message = prompt + "\nNearest first.";
 				void Highlight(int index) => TaskObservationService.Forget(
 					selectedOverlay.UpdateAsync(candidates[index]), "Candidate selection highlight update failed.");
 

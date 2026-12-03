@@ -25,7 +25,7 @@ internal sealed class CandidateChoiceDialog : ArcGIS.Desktop.Framework.Controls.
 
 	public int SelectedIndex { get; private set; } = -1;
 
-	public CandidateChoiceDialog(string title, string prompt, IReadOnlyList<string> candidateLabels, Action<int> selectionChanged = null)
+	public CandidateChoiceDialog(string title, string prompt, IReadOnlyList<string> candidateLabels, Action<int> selectionChanged = null, string confirmLabel = "Select")
 	{
 		base.Title = title;
 		base.Width = 560.0;
@@ -37,14 +37,14 @@ internal sealed class CandidateChoiceDialog : ArcGIS.Desktop.Framework.Controls.
 		base.Foreground = PrimaryTextBrush;
 		base.FontFamily = new FontFamily("Segoe UI");
 		base.FontSize = 12.0;
-		base.Content = BuildContent(prompt, candidateLabels, selectionChanged);
+		base.Content = BuildContent(prompt, candidateLabels, selectionChanged, confirmLabel);
 		base.Loaded += delegate
 		{
 			WindowPlacementHelper.PositionAwayFromMapCenter(this);
 		};
 	}
 
-	private UIElement BuildContent(string prompt, IReadOnlyList<string> candidateLabels, Action<int> selectionChanged)
+	private UIElement BuildContent(string prompt, IReadOnlyList<string> candidateLabels, Action<int> selectionChanged, string confirmLabel)
 	{
 		StackPanel stackPanel = new StackPanel
 		{
@@ -106,7 +106,7 @@ internal sealed class CandidateChoiceDialog : ArcGIS.Desktop.Framework.Controls.
 		Button button2 = new Button
 		{
 			Margin = new Thickness(4, 0, 0, 0),
-			Content = "Use Selected",
+			Content = confirmLabel,
 			MinWidth = 88.0,
 			Padding = new Thickness(12.0, 4.0, 12.0, 4.0),
 			Style = CreateButtonStyle()

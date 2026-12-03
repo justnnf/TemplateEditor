@@ -102,7 +102,9 @@ internal sealed class PlacementAttributeOverrideWindow : ArcGIS.Desktop.Framewor
 		grid.Children.Add(element2);
 		TextBlock element3 = new TextBlock
 		{
-			Text = "Review the fields for the next placement. Template defaults and session overrides are already reflected here; any edits below apply only once.",
+			Text = AddinConfiguration.Settings?.EnableContinuousPlacementMode == true
+				? "Template defaults and session overrides are shown below. Your changes apply to each continuous placement of this template."
+				: "Template defaults and session overrides are shown below. Your changes apply to the next placement.",
 			Foreground = SecondaryTextBrush,
 			TextWrapping = TextWrapping.Wrap,
 			Margin = new Thickness(0.0, 0.0, 0.0, 6.0),

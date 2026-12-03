@@ -30,7 +30,10 @@ public partial class TemplateBrowseTreeView : UserControl
 	{
 		if (DataContext is not EditorDockpaneViewModel viewModel || e.NewValue is not TemplateBrowseNode node) return;
 		if (node.Template != null)
-			viewModel.SelectedTemplate = node.Template;
+		{
+			if (!string.Equals(viewModel.SelectedTemplate?.UniqueKey, node.Template.UniqueKey, System.StringComparison.OrdinalIgnoreCase))
+				viewModel.SelectedTemplate = node.Template;
+		}
 		else
 			viewModel.DeactivateTemplateCommand.Execute(null);
 	}

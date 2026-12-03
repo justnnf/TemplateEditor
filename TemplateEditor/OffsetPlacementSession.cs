@@ -17,12 +17,12 @@ internal static class OffsetPlacementSession
 
 	public static bool Begin()
 	{
-		string text = TextEntryPromptWindow.ShowPrompt("Place at Offset", "Offset distance in metres. Click the line insert point, then move the mouse around the distance ring to choose the direction and click to place.", (DistanceMeters > 0.0) ? DistanceMeters.ToString("0.###", CultureInfo.CurrentCulture) : "1", Application.Current?.MainWindow, openAwayFromMapCenter: true);
+		string text = TextEntryPromptWindow.ShowPrompt("Place at Offset", "Offset distance (m)\n\nOn the map, click the insert point. Move around the ring to choose a direction, then click to place.", (DistanceMeters > 0.0) ? DistanceMeters.ToString("0.###", CultureInfo.CurrentCulture) : "1", Application.Current?.MainWindow, openAwayFromMapCenter: true);
 		if (!double.TryParse(text, NumberStyles.Float, CultureInfo.CurrentCulture, out var result) || result <= 0.0)
 		{
 			if (text != null)
 			{
-				DialogService.Show("Enter an offset distance greater than zero metres.", "Template Editor");
+				DialogService.Show("Enter a distance greater than 0 m.", "Template Editor");
 			}
 			return false;
 		}

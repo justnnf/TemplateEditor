@@ -41,7 +41,7 @@ public class EditorDockpaneView : UserControl
 
 	private MenuItem _bothMirrorMenuItem;
 
-	private MenuItem _favouriteMenuItem;
+	private MenuItem _templateListMenuItem;
 
 	private MenuItem _placeWithOverridesMenuItem;
 
@@ -542,8 +542,8 @@ public class EditorDockpaneView : UserControl
 		_mirrorPlacementMenuItem.Items.Add(_horizontalMirrorMenuItem);
 		_mirrorPlacementMenuItem.Items.Add(_verticalMirrorMenuItem);
 		_mirrorPlacementMenuItem.Items.Add(_bothMirrorMenuItem);
-		_favouriteMenuItem = new MenuItem();
-		_favouriteMenuItem.Click += OnFavouriteMenuItemClick;
+		_templateListMenuItem = new MenuItem();
+		_templateListMenuItem.Click += OnTemplateListMenuItemClick;
 		_placeWithOverridesMenuItem = new MenuItem { Header = "Place With Overrides..." };
 		_placeWithOverridesMenuItem.Click += OnPlaceWithOverridesMenuItemClick;
 		_placeAtOffsetMenuItem = new MenuItem
@@ -559,7 +559,7 @@ public class EditorDockpaneView : UserControl
 		_itemContextMenu.Items.Add(_placeWithOverridesMenuItem);
 		_itemContextMenu.Items.Add(_placeAtOffsetMenuItem);
 		_itemContextMenu.Items.Add(new Separator());
-		_itemContextMenu.Items.Add(_favouriteMenuItem);
+		_itemContextMenu.Items.Add(_templateListMenuItem);
 	}
 
 	private ListView CreateTemplateList(bool compact, bool sidebar)
@@ -676,7 +676,7 @@ public class EditorDockpaneView : UserControl
 			return;
 		}
 		_contextMenuTarget = displayTemplate;
-		UpdateFavouriteMenuItem(displayTemplate);
+		UpdateTemplateListMenuItem(displayTemplate);
 		UpdateContinuousPlacementMenuItem();
 		UpdateMirrorPlacementMenuItems();
 		UpdatePlaceWithOverridesMenuItem();
@@ -707,7 +707,7 @@ public class EditorDockpaneView : UserControl
 			_contextMenuTarget = (treeRow?.DataContext as TemplateBrowseNode)?.Template;
 			if (_contextMenuTarget == null) { e.Handled = true; return; }
 			_itemContextMenu.PlacementTarget = (UIElement)treeRow ?? tree;
-			UpdateFavouriteMenuItem(_contextMenuTarget);
+			UpdateTemplateListMenuItem(_contextMenuTarget);
 			UpdateContinuousPlacementMenuItem();
 			UpdateMirrorPlacementMenuItems();
 			UpdatePlaceWithOverridesMenuItem();
@@ -725,7 +725,7 @@ public class EditorDockpaneView : UserControl
 			return;
 		}
 		_itemContextMenu.PlacementTarget = row;
-		UpdateFavouriteMenuItem(_contextMenuTarget);
+		UpdateTemplateListMenuItem(_contextMenuTarget);
 		UpdateContinuousPlacementMenuItem();
 		UpdateMirrorPlacementMenuItems();
 		UpdatePlaceWithOverridesMenuItem();
@@ -762,10 +762,10 @@ public class EditorDockpaneView : UserControl
 
 	private void UpdatePlaceWithOverridesMenuItem()
 	{
-		// One-time overrides are discovered from the selected template itself; they
-		// do not require workflow-wide fields to be configured in Settings.
 		_placeWithOverridesMenuItem.IsEnabled = _contextMenuTarget != null;
-		_placeWithOverridesMenuItem.ToolTip = "Choose one-time attribute overrides for the next placement of this template.";
+		_placeWithOverridesMenuItem.ToolTip = AddinConfiguration.Settings?.EnableContinuousPlacementMode == true
+			? "Choose attribute overrides for each continuous placement of this template."
+			: "Choose attribute overrides for the next placement of this template.";
 	}
 
 	private void UpdatePlaceAtOffsetMenuItem()
@@ -774,17 +774,28 @@ public class EditorDockpaneView : UserControl
 		_placeAtOffsetMenuItem.ToolTip = "Available for point templates. Click the insert point, then move around the distance ring to choose the offset direction. The original insert point remains the line split location.";
 	}
 
-	private void UpdateFavouriteMenuItem(DisplayTemplate template)
+	private void UpdateTemplateListMenuItem(DisplayTemplate template)
 	{
-		bool valueOrDefault = AddinConfiguration.Settings?.FavouriteTemplateKeys?.Exists((string k) => string.Equals(k, template.UniqueKey, StringComparison.OrdinalIgnoreCase)) == true;
-		_favouriteMenuItem.Header = (valueOrDefault ? "Remove from Favourites" : "Add to Favourites");
+		if (DataContext is EditorDockpaneViewModel { ShowRecentTemplates: true })
+		{
+			bool isRecent = AddinConfiguration.Settings?.RecentTemplateKeys?.Any(key =>
+				string.Equals(key, template.UniqueKey, StringComparison.OrdinalIgnoreCase)) == true;
+			_templateListMenuItem.Header = "Remove from Recents";
+			_templateListMenuItem.Visibility = isRecent ? Visibility.Visible : Visibility.Collapsed;
+			return;
+		}
+
+		bool isFavourite = AddinConfiguration.Settings?.FavouriteTemplateKeys?.Any(key =>
+			string.Equals(key, template.UniqueKey, StringComparison.OrdinalIgnoreCase)) == true;
+		_templateListMenuItem.Header = isFavourite ? "Remove from Favourites" : "Add to Favourites";
+		_templateListMenuItem.Visibility = Visibility.Visible;
 	}
 
-	private void OnFavouriteMenuItemClick(object sender, RoutedEventArgs e)
+	private void OnTemplateListMenuItemClick(object sender, RoutedEventArgs e)
 	{
 		if (base.DataContext is EditorDockpaneViewModel editorDockpaneViewModel && _contextMenuTarget != null)
 		{
-			editorDockpaneViewModel.ToggleFavouriteCommand.Execute(_contextMenuTarget);
+			editorDockpaneViewModel.UpdateTemplateListCommand.Execute(_contextMenuTarget);
 		}
 	}
 

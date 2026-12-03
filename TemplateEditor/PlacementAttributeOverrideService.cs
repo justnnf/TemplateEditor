@@ -3,8 +3,10 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using ArcGIS.Core.CIM;
 using ArcGIS.Core.Data;
 using ArcGIS.Desktop.Framework.Threading.Tasks;
 using ArcGIS.Desktop.Mapping;
@@ -68,7 +70,9 @@ internal static class PlacementAttributeOverrideService
 
 	private static List<PlacementAttributeOverrideDefinition> _definitions = new List<PlacementAttributeOverrideDefinition>();
 
-	private static Dictionary<string, Dictionary<string, object>> _pendingPlacementValuesByPart = new Dictionary<string, Dictionary<string, object>>(StringComparer.OrdinalIgnoreCase);
+	private static string _pendingPlacementTemplateKey;
+	private static Dictionary<string, Dictionary<string, object>> _pendingPlacementValuesByPart;
+	private static readonly AsyncLocal<Dictionary<string, Dictionary<string, object>>> _attemptPlacementValues = new();
 
 	private static HashSet<string> _placementWarnings = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -165,11 +169,7 @@ internal static class PlacementAttributeOverrideService
 	{
 		lock (_syncRoot)
 		{
-			return _pendingPlacementValuesByPart.Any(delegate (KeyValuePair<string, Dictionary<string, object>> part)
-			{
-				Dictionary<string, object> value = part.Value;
-				return value != null && value.Count > 0;
-			});
+			return _pendingPlacementValuesByPart?.Count > 0;
 		}
 	}
 
@@ -182,7 +182,7 @@ internal static class PlacementAttributeOverrideService
 		}
 		if (HasPendingPlacementOverrides())
 		{
-			list.Add("Next-place attrs on");
+			list.Add(AddinConfiguration.Settings?.EnableContinuousPlacementMode == true ? "Continuous attrs on" : "Next-place attrs on");
 		}
 		return string.Join(" | ", list);
 	}
@@ -195,7 +195,7 @@ internal static class PlacementAttributeOverrideService
 		return await BuildEditorStatesAsync(GetAllSimpleTemplates(), selectedValues2, definitions ?? _definitions, includeUnavailableDefinitions: true);
 	}
 
-	public static async Task<bool> ConfigureOneTimePlacementOverridesAsync(DisplayTemplate template)
+	public static async Task<bool> ConfigurePlacementOverridesAsync(DisplayTemplate template)
 	{
 		if (template == null)
 		{
@@ -207,6 +207,12 @@ internal static class PlacementAttributeOverrideService
 			DialogService.Show("No placement targets were found for the selected template.", "Template Editor");
 			return false;
 		}
+		if (editorModel.Parts.All(part => part.AttributeFields.Count == 0))
+		{
+			DialogService.Show("The placement targets have no visible, editable fields available for overrides.", "Template Editor");
+			return false;
+		}
+		editorModel.Parts.RemoveAll(part => part.AttributeFields.Count == 0);
 		PlacementAttributeOverrideWindow window = new PlacementAttributeOverrideWindow(editorModel)
 		{
 			Owner = Application.Current?.MainWindow
@@ -217,6 +223,7 @@ internal static class PlacementAttributeOverrideService
 		}
 		lock (_syncRoot)
 		{
+			_pendingPlacementTemplateKey = template.UniqueKey;
 			_pendingPlacementValuesByPart = BuildPendingPlacementValueMap(window.EditorModel);
 		}
 		return true;
@@ -343,19 +350,22 @@ internal static class PlacementAttributeOverrideService
 		return (list.Count == 0) ? null : string.Join(Environment.NewLine, list.Distinct<string>(StringComparer.OrdinalIgnoreCase));
 	}
 
-	public static void BeginPlacement()
+	public static void BeginPlacement(DisplayTemplate template)
 	{
 		lock (_syncRoot)
 		{
 			_placementWarnings = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+			_attemptPlacementValues.Value = string.Equals(_pendingPlacementTemplateKey, template.UniqueKey, StringComparison.OrdinalIgnoreCase)
+				? _pendingPlacementValuesByPart : null;
+			if (_attemptPlacementValues.Value != null && AddinConfiguration.Settings?.EnableContinuousPlacementMode != true)
+				ClearPendingPlacementOverridesCore();
 		}
 	}
 
-	public static string EndPlacementAttempt()
+	public static void EndPlacementAttempt()
 	{
-		string result = ConsumePlacementWarnings();
-		ClearPendingPlacementOverrides();
-		return result;
+		_attemptPlacementValues.Value = null;
+		ConsumePlacementWarnings();
 	}
 
 	public static string ConsumePlacementWarnings()
@@ -376,12 +386,19 @@ internal static class PlacementAttributeOverrideService
 		}
 	}
 
-	public static void ClearPendingPlacementOverrides()
+	public static void ClearPendingPlacementOverridesUnlessSelected(DisplayTemplate template)
 	{
 		lock (_syncRoot)
 		{
-			_pendingPlacementValuesByPart = new Dictionary<string, Dictionary<string, object>>(StringComparer.OrdinalIgnoreCase);
+			if (template == null || !string.Equals(_pendingPlacementTemplateKey, template.UniqueKey, StringComparison.OrdinalIgnoreCase))
+				ClearPendingPlacementOverridesCore();
 		}
+	}
+
+	private static void ClearPendingPlacementOverridesCore()
+	{
+		_pendingPlacementTemplateKey = null;
+		_pendingPlacementValuesByPart = null;
 	}
 
 	public static async Task<Dictionary<string, object>> ApplyOverridesAsync(SimpleTemplate template, Dictionary<string, object> defaultFieldValues, Subtype subtype, List<Field> fields, string placementPartKey = null)
@@ -590,10 +607,6 @@ internal static class PlacementAttributeOverrideService
 			return null;
 		}
 		List<PlacementAttributeEditorFieldState> fieldStates = await BuildPlacementFieldStatesAsync(template, mapMember).ConfigureAwait(continueOnCapturedContext: false);
-		if (fieldStates.Count == 0)
-		{
-			return null;
-		}
 		return new PlacementAttributeEditorPartState
 		{
 			PartKey = partKey,
@@ -620,29 +633,30 @@ internal static class PlacementAttributeOverrideService
 		return await QueuedTask.Run<List<PlacementAttributeEditorFieldState>>((Func<List<PlacementAttributeEditorFieldState>>)delegate
 		{
 			List<PlacementAttributeEditorFieldState> list = new List<PlacementAttributeEditorFieldState>();
-			string subtypeField = definition?.GetSubtypeField();
-			foreach (FieldDescription description in layerFields.Descriptions
-				.Where(candidate => candidate.IsVisible && !candidate.IsReadOnly))
+			HashSet<string> excludedFields = GetPlacementEditorExcludedFields(mapMember, definition);
+			foreach (FieldDescription description in layerFields.Descriptions)
 			{
-				if (!ShouldHidePlacementEditorField(description.Name, subtypeField))
+				if (!description.IsVisible || description.IsReadOnly || excludedFields.Contains(description.Name))
+					continue;
+
+				Field field = fields.FirstOrDefault(candidate =>
+					string.Equals(candidate.Name, description.Name, StringComparison.OrdinalIgnoreCase));
+				if (field == null || !field.IsEditable ||
+					field.FieldType is FieldType.OID or FieldType.GlobalID or FieldType.Geometry)
+					continue;
+
+				List<string> availableDomainValues = GetAvailableDomainValues(field, subtype);
+				string configuredValue = ConvertToEditorValue(configuredValues.TryGetValue(field.Name, out var value) ? value : null);
+				string currentValue = ConvertToEditorValue(currentValues.TryGetValue(field.Name, out var current) ? current : null);
+				list.Add(new PlacementAttributeEditorFieldState
 				{
-					Field val = fields.FirstOrDefault((Field candidate) => string.Equals(candidate.Name, description.Name, StringComparison.OrdinalIgnoreCase));
-					if (val != null)
-					{
-						List<string> availableDomainValues = GetAvailableDomainValues(val, subtype);
-						string configuredValue = ConvertToEditorValue(configuredValues.TryGetValue(val.Name, out var value) ? value : null);
-						string currentValue = ConvertToEditorValue(currentValues.TryGetValue(val.Name, out var value2) ? value2 : null);
-						list.Add(new PlacementAttributeEditorFieldState
-						{
-							FieldName = val.Name,
-							Label = string.IsNullOrWhiteSpace(description.Alias) ? val.AliasName : description.Alias,
-							ConfiguredValue = configuredValue,
-							CurrentValue = currentValue,
-							HasDomainValues = (availableDomainValues.Count > 0),
-							AvailableValues = availableDomainValues
-						});
-					}
-				}
+					FieldName = field.Name,
+					Label = string.IsNullOrWhiteSpace(description.Alias) ? field.AliasName : description.Alias,
+					ConfiguredValue = configuredValue,
+					CurrentValue = currentValue,
+					HasDomainValues = availableDomainValues.Count > 0,
+					AvailableValues = availableDomainValues
+				});
 			}
 			return list;
 		}, TaskCreationOptions.None).ConfigureAwait(continueOnCapturedContext: false);
@@ -661,12 +675,40 @@ internal static class PlacementAttributeOverrideService
 		return new List<FieldDescription>();
 	}
 
-	private static bool ShouldHidePlacementEditorField(string fieldName, string subtypeField)
+	private static HashSet<string> GetPlacementEditorExcludedFields(MapMember mapMember, TableDefinition definition)
 	{
-		return string.IsNullOrWhiteSpace(fieldName)
-			|| SystemManagedFieldNames.Contains(fieldName)
-			|| (AddinConfiguration.Settings?.PlacementOverrideExcludedFieldNames?.Contains(fieldName, StringComparer.OrdinalIgnoreCase) ?? false)
-			|| string.Equals(fieldName, subtypeField, StringComparison.OrdinalIgnoreCase);
+		var excluded = new HashSet<string>(SystemManagedFieldNames, StringComparer.OrdinalIgnoreCase);
+		excluded.UnionWith(AddinConfiguration.Settings?.PlacementOverrideExcludedFieldNames ?? Enumerable.Empty<string>());
+
+		CIMFieldDescription[] mapFields = mapMember switch
+		{
+			FeatureLayer layer => (layer.GetDefinition() as CIMBasicFeatureLayer)?.FeatureTable?.FieldDescriptions,
+			StandaloneTable table => table.GetDefinition()?.FieldDescriptions,
+			_ => null
+		};
+		foreach (CIMFieldDescription field in mapFields ?? Array.Empty<CIMFieldDescription>())
+		{
+			if (field.ReadOnly)
+				excluded.Add(field.FieldName);
+		}
+
+		if (definition != null)
+		{
+			excluded.Add(definition.GetSubtypeField());
+			if (definition.IsEditorTrackingEnabled())
+			{
+				excluded.Add(definition.GetCreatorField());
+				excluded.Add(definition.GetCreatedAtField());
+				excluded.Add(definition.GetEditorField());
+				excluded.Add(definition.GetEditedAtField());
+			}
+		}
+		if (definition is FeatureClassDefinition featureDefinition)
+		{
+			excluded.Add(featureDefinition.GetAreaField());
+			excluded.Add(featureDefinition.GetLengthField());
+		}
+		return excluded;
 	}
 
 	private static async Task<IReadOnlyList<PlacementAttributeOverrideEditorState>> BuildEditorStatesAsync(IEnumerable<SimpleTemplate> templates, IEnumerable<PlacementAttributeOverrideValue> selectedValues, IEnumerable<PlacementAttributeOverrideDefinition> definitions, bool includeUnavailableDefinitions)
@@ -925,7 +967,7 @@ internal static class PlacementAttributeOverrideService
 
 	private static MapMember GetMapMemberForTemplate(SimpleTemplate template)
 	{
-		if (template == null || string.IsNullOrWhiteSpace(template.GroupLayer) || string.IsNullOrWhiteSpace(template.SubtypeLayer))
+		if (template == null || string.IsNullOrWhiteSpace(template.GroupLayer))
 		{
 			return null;
 		}
@@ -1121,18 +1163,10 @@ internal static class PlacementAttributeOverrideService
 		{
 			return;
 		}
-		Dictionary<string, object> value = null;
-		lock (_syncRoot)
+		if (_attemptPlacementValues.Value?.TryGetValue(placementPartKey, out var values) == true)
 		{
-			if (!_pendingPlacementValuesByPart.TryGetValue(placementPartKey, out value))
-			{
-				return;
-			}
-			value = new Dictionary<string, object>(value, StringComparer.OrdinalIgnoreCase);
-		}
-		foreach (var (key, value2) in value)
-		{
-			effectiveValues[key] = value2;
+			foreach (var (fieldName, value) in values)
+				effectiveValues[fieldName] = value;
 		}
 	}
 

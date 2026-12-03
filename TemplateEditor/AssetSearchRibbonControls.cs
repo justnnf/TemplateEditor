@@ -189,7 +189,7 @@ internal sealed class AssetSearchInputView : UserControl
 		int searchVersion = ++_searchVersion;
 		_lastSearchKey = searchKey;
 		_lastSearchStarted = DateTime.UtcNow;
-		ShowStatus("Searching", "Checking live layers and tables...");
+		ShowStatus("Searching the map\u2026", string.Empty);
 		try
 		{
 			AssetSearchResult result = await AssetSearchService.SearchAsync(field.FieldName, value, field.Contains,
@@ -206,11 +206,11 @@ internal sealed class AssetSearchInputView : UserControl
 				: $"Found {result.MatchCount} match(es).";
 			if (result.LimitReached)
 			{
-				message += " Limited to 100 matches; use a more specific value.";
+				message += "\nLimited to 100 matches. Use a more specific value.";
 			}
 			if (result.FailedTables > 0)
 			{
-				message += $" {result.FailedTables} layer(s) or table(s) failed; see the Template Editor log.";
+				message += $"\n{result.FailedTables} layer(s) or table(s) failed. See the Template Editor log.";
 			}
 			DialogService.ShowToast(message, "Find Asset", result.FailedTables > 0 ? FeedbackSeverity.Warning
 				: result.MatchCount == 0 ? FeedbackSeverity.Info : FeedbackSeverity.Success);
@@ -227,7 +227,7 @@ internal sealed class AssetSearchInputView : UserControl
 			}
 			LogService.LogException("Asset search failed.", ex);
 			ShowStatus("Search failed", "See the Template Editor log.");
-			DialogService.ShowToast("Search failed; see the Template Editor log.", "Find Asset", FeedbackSeverity.Error);
+			DialogService.ShowToast("Search failed. See the Template Editor log.", "Find Asset", FeedbackSeverity.Error);
 		}
 		finally
 		{
@@ -437,7 +437,7 @@ public sealed class AssetSearchResultCard
 			await AssetSearchService.ApplyResultAsync(Match, action);
 			if (action == AssetSearchService.ResultAction.AddToSelection)
 			{
-				DialogService.ShowToast("Added result to the current selection.", "Find Asset", FeedbackSeverity.Success);
+				DialogService.ShowToast("Added to the selection.", "Find Asset", FeedbackSeverity.Success);
 			}
 		}
 		catch (Exception ex)

@@ -266,7 +266,7 @@ internal static class CommonFunctions
 		if (sketchGeometry == null)
 		{
 			EditorDockpaneViewModel.SetPlacementStatus("Ready. Please select a template to place.");
-			DialogService.Show("A placement geometry is required before placing features.", "Template Editor");
+			DialogService.Show("Click the map or finish the sketch to place the template.", "Template Editor");
 			return false;
 		}
 		TemplateConfig templates = GetLoadedTemplateConfigOrThrow();
@@ -278,7 +278,7 @@ internal static class CommonFunctions
 			DialogService.Show("Choose a template before placing features.", "Template Editor");
 			return false;
 		}
-		PlacementAttributeOverrideService.BeginPlacement();
+		PlacementAttributeOverrideService.BeginPlacement(selectedTemplate);
 		try
 		{
 			EditorDockpaneViewModel.SetPlacementStatus("Preparing " + selectedTemplate.DisplayName + ": checking the target version and placement options...");
@@ -286,7 +286,7 @@ internal static class CommonFunctions
 			if (defaultVersionMessage != null)
 			{
 				EditorDockpaneViewModel.SetPlacementStatus("Blocked: switch from DEFAULT to a named version before placing.");
-				DialogService.Show(defaultVersionMessage, "Template Editor");
+				DialogService.Show(defaultVersionMessage, "Placement Blocked");
 				return false;
 			}
 			if (selectedTemplate?.IsGroupChild ?? false)
@@ -358,7 +358,7 @@ internal static class CommonFunctions
 		}
 		string targets = string.Join("\n", from target in defaultVersionTargets.Distinct<string>(StringComparer.OrdinalIgnoreCase).OrderBy<string, string>((string target) => target, StringComparer.OrdinalIgnoreCase)
 										   select "- " + target);
-		return "Template placement was blocked because one or more target feature service layers or tables are connected to DEFAULT.\n\nSwitch the map to a named version before placing templates.\n\nTarget(s):\n" + targets;
+		return "Switch to a named version to place this template.\n\nTargets connected to DEFAULT\n" + targets;
 	}
 
 	private static List<string> GetDefaultVersionPlacementTargets(DisplayTemplate selectedTemplate)
@@ -571,9 +571,9 @@ internal static class CommonFunctions
 		bool hasWarnings = enhancements.HasFailures || PlacementAttributeOverrideService.HasPlacementWarnings();
 		string childSummary = BuildPlacementHeading(childTemplate.CardTitle, childTemplate.Description);
 		if (inlineActions.NonSpatialRowCount > 0)
-			childSummary += $" Created {inlineActions.NonSpatialRowCount} non-spatial {(inlineActions.NonSpatialRowCount == 1 ? "row" : "rows")}.";
+			childSummary += $"\n\nCreated {inlineActions.NonSpatialRowCount} non-spatial {(inlineActions.NonSpatialRowCount == 1 ? "row" : "rows")}.";
 		else if (createdFeatures.Count > 0)
-			childSummary += $" Created {createdFeatures.Count} {(createdFeatures.Count == 1 ? "feature" : "features")}.";
+			childSummary += $"\n\nCreated {createdFeatures.Count} {(createdFeatures.Count == 1 ? "feature" : "features")}.";
 		EditorDockpaneViewModel.PostPlacementSummary(AppendEnhancementSummary(childSummary, enhancements), AppendPlacementWarnings(BuildPlacementSummaryDetails(null, enhancements)), hasWarnings);
 		return true;
 	}
@@ -582,7 +582,7 @@ internal static class CommonFunctions
 	{
 		// Fallbacks let the user keep the core feature placement when optional
 		// configured associations or defaults are what caused ArcGIS to reject it.
-		if (DialogService.Show("Template placement failed.\n\n" + CleanErrorMessage(originalErrorMessage) + "\n\nYou can retry without configured associations, or cancel placement.", "Template Editor", new DialogButtonChoice("Place Without Associations", MessageBoxResult.Yes, isPrimary: true), new DialogButtonChoice("Cancel", MessageBoxResult.No, isPrimary: false, isCancel: true)) == MessageBoxResult.Yes)
+		if (DialogService.Show(CleanErrorMessage(originalErrorMessage), "Placement Failed", new DialogButtonChoice("Retry without associations", MessageBoxResult.Yes, isPrimary: true), new DialogButtonChoice("Cancel", MessageBoxResult.No, isPrimary: false, isCancel: true)) == MessageBoxResult.Yes)
 		{
 			EditorDockpaneViewModel.SetPlacementStatus("Retrying " + templateName + ": placing without configured associations...");
 			PlacementBuildResult placementWithoutAssociations = await BuildPlacementOperationAsync(templateName, sketchGeometry, isSimpleTemplate, PlacementOptions.WithoutAssociations, rotationDegrees, lineTerminals: lineTerminals);
@@ -596,7 +596,7 @@ internal static class CommonFunctions
 			}
 			originalErrorMessage = associationFallbackError;
 		}
-		if (DialogService.Show("Template placement still failed.\n\n" + CleanErrorMessage(originalErrorMessage) + "\n\nYou can retry with only subtype and required attributes, or cancel placement.", "Template Editor", new DialogButtonChoice("Place Required Only", MessageBoxResult.Yes, isPrimary: true), new DialogButtonChoice("Cancel", MessageBoxResult.No, isPrimary: false, isCancel: true)) == MessageBoxResult.Yes)
+		if (DialogService.Show("Retry with subtype and required attributes only.\n\n" + CleanErrorMessage(originalErrorMessage), "Placement Still Failed", new DialogButtonChoice("Retry with required fields", MessageBoxResult.Yes, isPrimary: true), new DialogButtonChoice("Cancel", MessageBoxResult.No, isPrimary: false, isCancel: true)) == MessageBoxResult.Yes)
 		{
 			EditorDockpaneViewModel.SetPlacementStatus("Retrying " + templateName + ": placing with only subtype and required attributes...");
 			PlacementBuildResult minimalPlacement = await BuildPlacementOperationAsync(templateName, sketchGeometry, isSimpleTemplate, PlacementOptions.MinimalAttributes, rotationDegrees, lineTerminals: lineTerminals);
@@ -630,13 +630,13 @@ internal static class CommonFunctions
 		if (associationCount > 0 && placement?.ApplyConfiguredAssociations == true)
 			created.Add($"{associationCount} configured {(associationCount == 1 ? "association" : "associations")}");
 		string heading = BuildPlacementHeading(templateName, description);
-		string summary = created.Count == 0 ? heading : heading + " Created " + string.Join(", ", created) + ".";
+		string summary = created.Count == 0 ? heading : heading + "\n\nCreated " + string.Join(", ", created) + ".";
 		return AppendEnhancementSummary(summary, enhancements);
 	}
 
 	private static string BuildPlacementHeading(string templateName, string description) =>
 		"Placed Template: " + templateName +
-		(string.IsNullOrWhiteSpace(description) ? "." : " — " + description.TrimEnd('.', ' ') + ".");
+		(string.IsNullOrWhiteSpace(description) ? string.Empty : "\n\n" + description.Trim().TrimEnd('.'));
 
 	private static string AppendEnhancementSummary(string summary, PlacementEnhancementResult enhancements)
 	{
@@ -659,7 +659,7 @@ internal static class CommonFunctions
 			};
 			actions.Add($"created {association.Value} {type} {(association.Value == 1 ? "association" : "associations")}");
 		}
-		return summary + " Other actions: " + string.Join("; ", actions) + ".";
+		return summary + "\nOther actions\n" + string.Join("\n", actions.Select(action => "\u2022 " + action));
 	}
 
 	private static string BuildPlacementSummaryDetails(ConfiguredAssociationResult associationResult, PlacementEnhancementResult enhancements = null)
@@ -1000,8 +1000,8 @@ internal static class CommonFunctions
 		if (result.Failures.Count > 0)
 		{
 			string displayedFailures = string.Join("\n", result.Failures.Take(8));
-			string additionalFailureText = ((result.Failures.Count > 8) ? $"\n\n{result.Failures.Count - 8} more association failure(s) were not shown." : string.Empty);
-			DialogService.Show("Template was placed, but one or more configured associations could not be created in Fast mode.\n\nSwitch Configured association mode to Debug for exact per-association diagnostics.\n\nIssue(s):\n" + displayedFailures + additionalFailureText, "Template Editor - Association Diagnostics");
+			string additionalFailureText = ((result.Failures.Count > 8) ? $"\n\n{result.Failures.Count - 8} more failures" : string.Empty);
+			DialogService.Show("Template placed. Some configured associations failed in Fast mode.\n\n" + displayedFailures + additionalFailureText + "\n\nUse Debug mode for details on each association.", "Association Failures");
 		}
 	}
 
@@ -1043,8 +1043,8 @@ internal static class CommonFunctions
 		if (showDialog && result.Failures.Count > 0)
 		{
 			string displayedFailures = string.Join("\n", result.Failures.Take(8));
-			string additionalFailureText = ((result.Failures.Count > 8) ? $"\n\n{result.Failures.Count - 8} more association failure(s) were not shown." : string.Empty);
-			DialogService.Show($"Template was placed, but it is incomplete.\n\n{result.Failures.Count} configured association(s) could not be created. Inspect the newly placed features and verify their associations before continuing.\n\nFailed association(s):\n{displayedFailures}{additionalFailureText}", "Template Editor - Association Diagnostics");
+			string additionalFailureText = ((result.Failures.Count > 8) ? $"\n\n{result.Failures.Count - 8} more failures" : string.Empty);
+			DialogService.Show($"Template placed. Configured associations failed: {result.Failures.Count}.\n\n{displayedFailures}{additionalFailureText}\n\nVerify the associations on the new features before continuing.", "Association Failures");
 		}
 	}
 
@@ -1225,7 +1225,7 @@ internal static class CommonFunctions
 			return;
 		}
 		string associationSummary = ((candidatesWithRules.Count == 1) ? (candidatesWithRules[0].Candidate.Label + ":\n" + BuildTableAssociationSummary(candidatesWithRules[0].Rules)) : string.Join("\n", candidatesWithRules.Select((((FeatureLayer Layer, long ObjectID, string Label, string OwningGroup) Candidate, List<(AssociationObject Rule, bool IsReversed)> Rules) pair) => pair.Candidate.Label + ":\n" + BuildTableAssociationSummary(pair.Rules))));
-		MessageBoxResult result = DialogService.Show("Create the following associations?\n\n" + associationSummary, "Template Editor", new DialogButtonChoice("Create Associations", MessageBoxResult.Yes, isPrimary: true), new DialogButtonChoice("Skip Associations", MessageBoxResult.No, isPrimary: false, isCancel: true));
+		MessageBoxResult result = DialogService.Show(associationSummary, "Create Associations", new DialogButtonChoice("Create Associations", MessageBoxResult.Yes, isPrimary: true), new DialogButtonChoice("Skip Associations", MessageBoxResult.No, isPrimary: false, isCancel: true));
 		if (result != MessageBoxResult.Yes && !ConfirmCreateNonSpatialWithoutAssociations(template))
 		{
 			throw new OperationCanceledException();
@@ -1259,13 +1259,13 @@ internal static class CommonFunctions
 
 	private static bool ConfirmCreateNonSpatialWithoutAssociations(SimpleTemplate template)
 	{
-		MessageBoxResult messageBoxResult = DialogService.Show("Create non-spatial record '" + template?.Name + "' without any associations?", "Template Editor", new DialogButtonChoice("Create Without Associations", MessageBoxResult.Yes, isPrimary: true), new DialogButtonChoice("Cancel", MessageBoxResult.No, isPrimary: false, isCancel: true));
+		MessageBoxResult messageBoxResult = DialogService.Show(template?.Name + "\n\nCreate this record without associations?", "Create Non-Spatial Record", new DialogButtonChoice("Create Without Associations", MessageBoxResult.Yes, isPrimary: true), new DialogButtonChoice("Cancel", MessageBoxResult.No, isPrimary: false, isCancel: true));
 		return messageBoxResult == MessageBoxResult.Yes;
 	}
 
 	private static bool ConfirmCreateNonSpatialTemplate(SimpleTemplate template)
 	{
-		MessageBoxResult messageBoxResult = DialogService.Show("Template '" + template?.Name + "' creates a non-spatial record.\n\nContinue?", "Template Editor", new DialogButtonChoice("Continue", MessageBoxResult.Yes, isPrimary: true), new DialogButtonChoice("Cancel", MessageBoxResult.No, isPrimary: false, isCancel: true));
+		MessageBoxResult messageBoxResult = DialogService.Show(template?.Name, "Create Non-Spatial Record", new DialogButtonChoice("Create record", MessageBoxResult.Yes, isPrimary: true), new DialogButtonChoice("Cancel", MessageBoxResult.No, isPrimary: false, isCancel: true));
 		return messageBoxResult == MessageBoxResult.Yes;
 	}
 
@@ -1393,10 +1393,10 @@ internal static class CommonFunctions
 			var poles = await GetSelectedPoleCandidatesForSjoAsync();
 			if (poles.Count > 0)
 			{
-				const string title = "Attach SJO to Selected Poles";
-				const string attachLabel = "Create Attachments";
-				const string standaloneLabel = "Create SJO Only";
-				string message = $"Create an SJO and attach it to each selected pole? ({poles.Count} selected)";
+				const string title = "Attach SJO to Poles";
+				const string attachLabel = "Attach to poles";
+				const string standaloneLabel = "Create SJO only";
+				string message = $"{poles.Count} selected {(poles.Count == 1 ? "pole" : "poles")}.";
 				bool? attach = PlacementMapPrompt.UseMap && view != null
 					? await PlacementMapPrompt.ChooseActionAsync(view, title, message, attachLabel, standaloneLabel)
 					: DialogService.Show(message, title,
@@ -1437,7 +1437,7 @@ internal static class CommonFunctions
 			}
 			else
 			{
-				DialogService.Show($"No selected Pole features were found for SJO structural attachment.\n\nTemplate: {template?.Name}\nGroupLayer: {template?.GroupLayer}\nSubtypeLayer: {template?.SubtypeLayer}\n\nThe SJO will be created without an attachment.", "Template Editor");
+				DialogService.Show($"{template?.Name}\n\nNo poles are selected. The SJO will be created without an attachment.", "No Poles Selected");
 			}
 		}
 
