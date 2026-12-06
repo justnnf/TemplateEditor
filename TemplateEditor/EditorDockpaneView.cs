@@ -11,6 +11,7 @@ using System.Windows.Media;
 using System.Windows.Media.Media3D;
 using System.Windows.Threading;
 using ArcGIS.Desktop.Framework;
+using ArcGIS.Desktop.Framework.Controls;
 
 namespace TemplateEditor;
 
@@ -472,27 +473,22 @@ public class EditorDockpaneView : UserControl
 			history.IsOpen = true;
 		};
 		grid2.SizeChanged += (_, _) => resultCount.Visibility = grid2.ActualWidth < 360 ? Visibility.Collapsed : Visibility.Visible;
-		if (sidebar)
-		{
-			StackPanel panel = new StackPanel();
-			panel.Children.Add(CreateSidebarFilterRow(
-				CreateRadioButton("All", "ShowAllTemplates", compact),
-				CreateRadioButton("Recents", "ShowRecentTemplates", compact, "Recent"),
-				CreateRadioButton("Favourites", "ShowFavouriteTemplates", compact, "Favourites")));
-			panel.Children.Add(searchFrame);
-			grid.Children.Add(panel);
-		}
-		else
-		{
-			StackPanel panel = new StackPanel();
-			StackPanel tabs = new StackPanel { Orientation = Orientation.Horizontal };
-			tabs.Children.Add(CreateRadioButton("All", "ShowAllTemplates", compact));
-			tabs.Children.Add(CreateRadioButton("Recents", "ShowRecentTemplates", compact, "Recent"));
-			tabs.Children.Add(CreateRadioButton("Favourites", "ShowFavouriteTemplates", compact, "Favourites"));
-			panel.Children.Add(tabs);
-			panel.Children.Add(searchFrame);
-			grid.Children.Add(panel);
-		}
+		var tabsRow = new DockPanel { LastChildFill = true };
+		var menuButton = CreateDockpaneMenuButton();
+		menuButton.Margin = new Thickness(4, 0, 0, 0);
+		DockPanel.SetDock(menuButton, Dock.Right);
+		tabsRow.Children.Add(menuButton);
+
+		var tabs = new WrapPanel { Orientation = Orientation.Horizontal };
+		tabs.Children.Add(CreateRadioButton("All", "ShowAllTemplates", compact));
+		tabs.Children.Add(CreateRadioButton("Recents", "ShowRecentTemplates", compact, "Recent"));
+		tabs.Children.Add(CreateRadioButton("Favourites", "ShowFavouriteTemplates", compact, "Favourites"));
+		tabsRow.Children.Add(tabs);
+
+		var panel = new StackPanel();
+		panel.Children.Add(tabsRow);
+		panel.Children.Add(searchFrame);
+		grid.Children.Add(panel);
 		return grid;
 		void UpdatePlaceholderVisibility()
 		{
@@ -526,13 +522,58 @@ public class EditorDockpaneView : UserControl
 		return host;
 	}
 
+	private BurgerButton CreateDockpaneMenuButton()
+	{
+		var menu = new ContextMenu();
+		var reload = new MenuItem { Header = "_Reload Templates", Icon = CreateMenuIcon("GenericRefresh16") };
+		reload.SetBinding(MenuItem.CommandProperty, new Binding($"{nameof(DataContext)}.{nameof(EditorDockpaneViewModel.ReloadConfigCommand)}")
+		{
+			Source = this
+		});
+		var compact = new MenuItem { Header = "_Compact Layout", IsCheckable = true };
+		compact.Click += (_, _) =>
+		{
+			var settings = AddinConfiguration.Settings?.Clone() ?? new TemplateEditorSettings();
+			settings.UseCompactDockpaneLayout = compact.IsChecked;
+			AddinConfiguration.ApplySettings(settings);
+		};
+		menu.Opened += (_, _) => compact.IsChecked = IsCompactLayout;
+
+		var overrides = new MenuItem { Header = "Session _Overrides…", Icon = CreateMenuIcon("EditingAttributesWindowShow16") };
+		overrides.Click += (_, _) => TemplateSettingsButton.OpenSettings(showAttributeOverrides: true);
+		var settingsItem = new MenuItem { Header = "Template _Settings…", Icon = CreateMenuIcon("OptionsGeneralSettings16") };
+		settingsItem.Click += (_, _) => TemplateSettingsButton.OpenSettings();
+		menu.Items.Add(reload);
+		menu.Items.Add(new Separator());
+		menu.Items.Add(compact);
+		menu.Items.Add(new Separator());
+		menu.Items.Add(overrides);
+		menu.Items.Add(settingsItem);
+
+		var button = new BurgerButton
+		{
+			PopupMenu = menu,
+			ToolTip = "Templates menu",
+			VerticalAlignment = VerticalAlignment.Center
+		};
+		AutomationProperties.SetName(button, "Templates menu");
+		return button;
+	}
+
+	private static Image CreateMenuIcon(string resourceKey)
+	{
+		var icon = new Image { Width = 16, Height = 16 };
+		icon.SetResourceReference(Image.SourceProperty, resourceKey);
+		return icon;
+	}
+
 	private void InitializeTemplateContextMenu()
 	{
-		_continuousPlacementMenuItem = new MenuItem { Header = "Place Continuously" };
+		_continuousPlacementMenuItem = new MenuItem { Header = "Place Continuously", Icon = CreateMenuIcon("SliderRepeat16") };
 		_continuousPlacementMenuItem.Click += OnContinuousPlacementMenuItemClick;
-		_stopContinuousPlacementMenuItem = new MenuItem { Header = "Stop Continuous Placement" };
+		_stopContinuousPlacementMenuItem = new MenuItem { Header = "Stop Continuous Placement", Icon = CreateMenuIcon("GenericStop16") };
 		_stopContinuousPlacementMenuItem.Click += OnStopContinuousPlacementMenuItemClick;
-		_mirrorPlacementMenuItem = new MenuItem { Header = "Mirror Placement" };
+		_mirrorPlacementMenuItem = new MenuItem { Header = "Mirror Placement", Icon = CreateMenuIcon("EditingMirrorTool16") };
 		_normalMirrorMenuItem = CreateMirrorMenuItem("Normal", PlacementMirrorMode.None);
 		_horizontalMirrorMenuItem = CreateMirrorMenuItem("Mirror Horizontal", PlacementMirrorMode.Horizontal);
 		_verticalMirrorMenuItem = CreateMirrorMenuItem("Mirror Vertical", PlacementMirrorMode.Vertical);
@@ -544,11 +585,12 @@ public class EditorDockpaneView : UserControl
 		_mirrorPlacementMenuItem.Items.Add(_bothMirrorMenuItem);
 		_templateListMenuItem = new MenuItem();
 		_templateListMenuItem.Click += OnTemplateListMenuItemClick;
-		_placeWithOverridesMenuItem = new MenuItem { Header = "Place With Overrides..." };
+		_placeWithOverridesMenuItem = new MenuItem { Header = "Place With Overrides...", Icon = CreateMenuIcon("EditingAttributesWindowShow16") };
 		_placeWithOverridesMenuItem.Click += OnPlaceWithOverridesMenuItemClick;
 		_placeAtOffsetMenuItem = new MenuItem
 		{
 			Header = "Place at Offset...",
+			Icon = CreateMenuIcon("MeasureOffset16"),
 			ToolTip = "Click the insert point, then move around the distance ring to choose the offset direction. The original insert point remains the line split location."
 		};
 		_placeAtOffsetMenuItem.Click += OnPlaceAtOffsetMenuItemClick;
@@ -781,6 +823,7 @@ public class EditorDockpaneView : UserControl
 			bool isRecent = AddinConfiguration.Settings?.RecentTemplateKeys?.Any(key =>
 				string.Equals(key, template.UniqueKey, StringComparison.OrdinalIgnoreCase)) == true;
 			_templateListMenuItem.Header = "Remove from Recents";
+			_templateListMenuItem.Icon = CreateMenuIcon("FilterRemove16");
 			_templateListMenuItem.Visibility = isRecent ? Visibility.Visible : Visibility.Collapsed;
 			return;
 		}
@@ -788,6 +831,7 @@ public class EditorDockpaneView : UserControl
 		bool isFavourite = AddinConfiguration.Settings?.FavouriteTemplateKeys?.Any(key =>
 			string.Equals(key, template.UniqueKey, StringComparison.OrdinalIgnoreCase)) == true;
 		_templateListMenuItem.Header = isFavourite ? "Remove from Favourites" : "Add to Favourites";
+		_templateListMenuItem.Icon = CreateMenuIcon(isFavourite ? "FavoriteStarRemove16" : "FavoriteStarAdd16");
 		_templateListMenuItem.Visibility = Visibility.Visible;
 	}
 
@@ -1435,19 +1479,6 @@ public class EditorDockpaneView : UserControl
 			Setters = { (SetterBase)new Setter(UIElement.VisibilityProperty, Visibility.Collapsed) }
 		});
 		return style;
-	}
-
-	private static Grid CreateSidebarFilterRow(params RadioButton[] buttons)
-	{
-		var row = new Grid();
-		foreach (RadioButton button in buttons)
-		{
-			Grid.SetColumn(button, row.ColumnDefinitions.Count);
-			row.ColumnDefinitions.Add(new ColumnDefinition());
-			button.Margin = new Thickness(0);
-			row.Children.Add(button);
-		}
-		return row;
 	}
 
 	private RadioButton CreateRadioButton(string text, string bindingPath, bool compact, string viewKey = null)

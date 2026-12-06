@@ -20,9 +20,6 @@
     <AddInName>TemplateEditor</AddInName>
     <AddInDescription>Template editor tools</AddInDescription>
     <AddInImage>Images\AddInDesktopMap.png</AddInImage>
-    <AddInImageSource>DarkImages\TemplatesVectorIcon.xaml</AddInImageSource>
-    <AddInImageWidth>128</AddInImageWidth>
-    <AddInImageHeight>128</AddInImageHeight>
     <AddInAuthor>J. Foltinek</AddInAuthor>
     <AddInCompany>FortisAlberta</AddInCompany>
     <AddInVersion>3.4.1</AddInVersion>
@@ -46,11 +43,9 @@
          Images and DarkImages so ArcGIS Pro can select the active theme. -->
     <Content Include="Images\SettingsVectorIcon.xaml" />
     <Content Include="Images\ReloadVectorIcon.xaml" />
-    <Content Include="Images\TemplatesVectorIcon.xaml" />
     <Content Include="Images\SearchVectorIcon.xaml" />
     <Content Include="DarkImages\SettingsVectorIcon.xaml" />
     <Content Include="DarkImages\ReloadVectorIcon.xaml" />
-    <Content Include="DarkImages\TemplatesVectorIcon.xaml" />
     <Content Include="DarkImages\SearchVectorIcon.xaml" />
     <Content Include="Images\lineCursor.cur">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
@@ -78,11 +73,6 @@
     <ArcGISAddInInstallFolder>$(registry:HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders@Personal)\ArcGIS\AddIns\ArcGISPro\</ArcGISAddInInstallFolder>
     <AutoDeployArcGISAddIn Condition="'$(AutoDeployArcGISAddIn)' == ''">true</AutoDeployArcGISAddIn>
   </PropertyGroup>
-
-  <Target Name="GenerateAddInImage" BeforeTargets="PrepareForBuild">
-    <Exec Command="powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\Tools\Convert-XamlVectorToPng.ps1&quot; -SourcePath &quot;$(MSBuildProjectDirectory)\$(AddInImageSource)&quot; -DestinationPath &quot;$(MSBuildProjectDirectory)\$(AddInImage)&quot; -Width $(AddInImageWidth) -Height $(AddInImageHeight)" />
-    <Message Text="Generated $(AddInImage) from $(AddInImageSource)" Importance="High" />
-  </Target>
 
   <Target Name="GenerateVersionedAssemblyAttributes" BeforeTargets="CoreCompile">
     <PropertyGroup>

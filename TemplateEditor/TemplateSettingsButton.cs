@@ -5,14 +5,16 @@ namespace TemplateEditor;
 
 internal class TemplateSettingsButton : Button
 {
-	protected override void OnClick()
+	protected override void OnClick() => OpenSettings();
+
+	internal static void OpenSettings(bool showAttributeOverrides = false)
 	{
 		try
 		{
 			LogService.Write("Template settings button clicked.");
 			AddinConfiguration.ReloadUserSettingsIfMissing();
 			bool wasReady = AddinConfiguration.IsSetupComplete();
-			if (AddinConfiguration.ShowSettingsWindow() && !wasReady && AddinConfiguration.IsSetupComplete())
+			if (AddinConfiguration.ShowSettingsWindow(showAttributeOverrides) && !wasReady && AddinConfiguration.IsSetupComplete())
 			{
 				EditorDockpaneViewModel.ReloadConfig();
 				EditorDockpaneViewModel.SetPlacementStatus(EditorDockpaneViewModel.ReadyPlacementStatus);

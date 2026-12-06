@@ -339,7 +339,8 @@ internal static class PlacementAttributeOverrideService
 						continue;
 					}
 				}
-				item2.CurrentValue = value2 ?? string.Empty;
+				item2.CurrentValue = value2;
+				item2.HasOverride = true;
 				flag = true;
 			}
 		}
@@ -606,19 +607,21 @@ internal static class PlacementAttributeOverrideService
 		{
 			return null;
 		}
-		List<PlacementAttributeEditorFieldState> fieldStates = await BuildPlacementFieldStatesAsync(template, mapMember).ConfigureAwait(continueOnCapturedContext: false);
+		var (fieldStates, subtypeLabel, schemaDefaultLabel) = await BuildPlacementFieldStatesAsync(template, mapMember).ConfigureAwait(false);
 		return new PlacementAttributeEditorPartState
 		{
 			PartKey = partKey,
 			DisplayName = displayName,
 			DetailText = detailText,
+			SubtypeLabel = subtypeLabel,
+			SchemaDefaultLabel = schemaDefaultLabel,
 			FeatureId = featureId,
 			Template = template,
 			AttributeFields = fieldStates
 		};
 	}
 
-	private static async Task<List<PlacementAttributeEditorFieldState>> BuildPlacementFieldStatesAsync(SimpleTemplate template, MapMember mapMember)
+	private static async Task<(List<PlacementAttributeEditorFieldState> Fields, string SubtypeLabel, string SchemaDefaultLabel)> BuildPlacementFieldStatesAsync(SimpleTemplate template, MapMember mapMember)
 	{
 		(TableDefinition Definition, Subtype Subtype) tuple = await QueuedTask.Run<(TableDefinition, Subtype)>((Func<(TableDefinition, Subtype)>)(() => GetDefinitionAndSubtype(mapMember, template)), TaskCreationOptions.None).ConfigureAwait(continueOnCapturedContext: false);
 		TableDefinition definition = tuple.Definition;
@@ -630,10 +633,12 @@ internal static class PlacementAttributeOverrideService
 		List<Field> fields = layerFields.Fields;
 		Dictionary<string, object> configuredValues = new Dictionary<string, object>(template.DefaultFieldValues ?? new Dictionary<string, object>(), StringComparer.OrdinalIgnoreCase);
 		Dictionary<string, object> currentValues = await ApplySessionOverridesOnlyAsync(template, configuredValues, subtype, fields).ConfigureAwait(continueOnCapturedContext: false);
-		return await QueuedTask.Run<List<PlacementAttributeEditorFieldState>>((Func<List<PlacementAttributeEditorFieldState>>)delegate
+		return await QueuedTask.Run(() =>
 		{
 			List<PlacementAttributeEditorFieldState> list = new List<PlacementAttributeEditorFieldState>();
 			HashSet<string> excludedFields = GetPlacementEditorExcludedFields(mapMember, definition);
+			bool hasSubtypes = !string.IsNullOrWhiteSpace(definition?.GetSubtypeField());
+			string subtypeLabel = hasSubtypes ? subtype?.GetName() ?? "Unavailable" : null;
 			foreach (FieldDescription description in layerFields.Descriptions)
 			{
 				if (!description.IsVisible || description.IsReadOnly || excludedFields.Contains(description.Name))
@@ -642,24 +647,64 @@ internal static class PlacementAttributeOverrideService
 				Field field = fields.FirstOrDefault(candidate =>
 					string.Equals(candidate.Name, description.Name, StringComparison.OrdinalIgnoreCase));
 				if (field == null || !field.IsEditable ||
-					field.FieldType is FieldType.OID or FieldType.GlobalID or FieldType.Geometry)
+					field.FieldType is FieldType.OID or FieldType.GlobalID or FieldType.Geometry or FieldType.Blob or FieldType.Raster)
 					continue;
 
 				List<string> availableDomainValues = GetAvailableDomainValues(field, subtype);
-				string configuredValue = ConvertToEditorValue(configuredValues.TryGetValue(field.Name, out var value) ? value : null);
-				string currentValue = ConvertToEditorValue(currentValues.TryGetValue(field.Name, out var current) ? current : null);
+				var domain = (field.GetDomain(subtype) ?? field.GetDomain(null)) as CodedValueDomain;
+				var codedValues = domain?.GetCodedValuePairs();
+				string FormatValue(object rawValue)
+				{
+					object value = CommonFunctions.GetObjectValue(rawValue);
+					if (value is null or DBNull)
+						return null;
+
+					string text = value switch
+					{
+						DateTime date => date.ToString("O"),
+						DateTimeOffset date => date.ToString("O"),
+						DateOnly date => date.ToString("O"),
+						TimeOnly time => time.ToString("O"),
+						_ => Convert.ToString(value)
+					};
+					if (codedValues != null && !codedValues.Values.Contains(text, StringComparer.OrdinalIgnoreCase))
+					{
+						foreach (var pair in codedValues)
+						{
+							if (Equals(pair.Key, value) || string.Equals(Convert.ToString(pair.Key), text, StringComparison.Ordinal))
+								return pair.Value;
+						}
+					}
+					return text;
+				}
+
+				bool hasTemplateDefault = configuredValues.TryGetValue(field.Name, out var configured);
+				bool canReadDefault = definition != null && (!hasSubtypes || subtype != null);
+				string schemaDefault = canReadDefault ? FormatValue(field.GetDefaultValue(subtype)) : null;
+				bool hasConfiguredOrSessionValue = currentValues.TryGetValue(field.Name, out var current);
+				string inherited = hasConfiguredOrSessionValue ? FormatValue(current) : schemaDefault;
+				if (string.Equals(schemaDefault?.Trim(), "Not Applicable", StringComparison.OrdinalIgnoreCase) ||
+					string.Equals(inherited?.Trim(), "Not Applicable", StringComparison.OrdinalIgnoreCase))
+					continue;
 				list.Add(new PlacementAttributeEditorFieldState
 				{
 					FieldName = field.Name,
 					Label = string.IsNullOrWhiteSpace(description.Alias) ? field.AliasName : description.Alias,
-					ConfiguredValue = configuredValue,
-					CurrentValue = currentValue,
+					TemplateDefault = hasTemplateDefault ? FormatValue(configured) ?? "(Null)" : "Not set",
+					SchemaDefault = canReadDefault ? schemaDefault ?? "No default" : "Unavailable",
+					InheritedValue = inherited,
+					HasConfiguredOrSessionValue = hasConfiguredOrSessionValue,
+					CurrentValue = inherited,
+					FieldType = field.FieldType,
+					Precision = field.Precision,
+					Length = field.Length,
+					IsNullable = field.IsNullable,
 					HasDomainValues = availableDomainValues.Count > 0,
 					AvailableValues = availableDomainValues
 				});
 			}
-			return list;
-		}, TaskCreationOptions.None).ConfigureAwait(continueOnCapturedContext: false);
+			return (list, subtypeLabel, hasSubtypes ? "Subtype default" : "Table default");
+		}, TaskCreationOptions.None).ConfigureAwait(false);
 	}
 
 	private static List<FieldDescription> GetFieldDescriptions(MapMember mapMember)
@@ -1058,11 +1103,6 @@ internal static class PlacementAttributeOverrideService
 				select value).Distinct<string>(StringComparer.OrdinalIgnoreCase).OrderBy<string, string>((string value) => value, StringComparer.OrdinalIgnoreCase).ToList();
 	}
 
-	private static string ConvertToEditorValue(object value)
-	{
-		return Convert.ToString(CommonFunctions.GetObjectValue(value)) ?? string.Empty;
-	}
-
 	private static Dictionary<string, Dictionary<string, string>> BuildFavouritePartValueMap(PlacementAttributeEditorModel editorModel)
 	{
 		Dictionary<string, Dictionary<string, string>> dictionary = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
@@ -1073,7 +1113,7 @@ internal static class PlacementAttributeOverrideService
 			IEnumerable<PlacementAttributeEditorFieldState> attributeFields = item.AttributeFields;
 			foreach (PlacementAttributeEditorFieldState item2 in attributeFields ?? Enumerable.Empty<PlacementAttributeEditorFieldState>())
 			{
-				if (!string.IsNullOrWhiteSpace(item2.CurrentValue))
+				if ((item2.HasOverride || item2.HasConfiguredOrSessionValue) && !string.IsNullOrWhiteSpace(item2.CurrentValue))
 				{
 					dictionary2[NormalizeFieldName(item2.FieldName)] = item2.CurrentValue.Trim();
 				}
@@ -1142,12 +1182,8 @@ internal static class PlacementAttributeOverrideService
 			IEnumerable<PlacementAttributeEditorFieldState> attributeFields = item.AttributeFields;
 			foreach (PlacementAttributeEditorFieldState item2 in attributeFields ?? Enumerable.Empty<PlacementAttributeEditorFieldState>())
 			{
-				string currentValue = item2.CurrentValue?.Trim() ?? string.Empty;
-				string configuredValue = item2.ConfiguredValue?.Trim() ?? string.Empty;
-				if (!string.Equals(currentValue, configuredValue, StringComparison.Ordinal))
-				{
-					dictionary2[item2.FieldName] = string.IsNullOrWhiteSpace(currentValue) ? null : currentValue;
-				}
+				if (item2.HasOverride)
+					dictionary2[item2.FieldName] = item2.GetOverrideValue();
 			}
 			if (dictionary2.Count > 0 && !string.IsNullOrWhiteSpace(item.PartKey))
 			{

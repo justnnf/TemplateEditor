@@ -571,9 +571,9 @@ internal static class CommonFunctions
 		bool hasWarnings = enhancements.HasFailures || PlacementAttributeOverrideService.HasPlacementWarnings();
 		string childSummary = BuildPlacementHeading(childTemplate.CardTitle, childTemplate.Description);
 		if (inlineActions.NonSpatialRowCount > 0)
-			childSummary += $"\n\nCreated {inlineActions.NonSpatialRowCount} non-spatial {(inlineActions.NonSpatialRowCount == 1 ? "row" : "rows")}.";
+			childSummary += $"\nCreated {inlineActions.NonSpatialRowCount} non-spatial {(inlineActions.NonSpatialRowCount == 1 ? "row" : "rows")}.";
 		else if (createdFeatures.Count > 0)
-			childSummary += $"\n\nCreated {createdFeatures.Count} {(createdFeatures.Count == 1 ? "feature" : "features")}.";
+			childSummary += $"\nCreated {createdFeatures.Count} {(createdFeatures.Count == 1 ? "feature" : "features")}.";
 		EditorDockpaneViewModel.PostPlacementSummary(AppendEnhancementSummary(childSummary, enhancements), AppendPlacementWarnings(BuildPlacementSummaryDetails(null, enhancements)), hasWarnings);
 		return true;
 	}
@@ -630,13 +630,13 @@ internal static class CommonFunctions
 		if (associationCount > 0 && placement?.ApplyConfiguredAssociations == true)
 			created.Add($"{associationCount} configured {(associationCount == 1 ? "association" : "associations")}");
 		string heading = BuildPlacementHeading(templateName, description);
-		string summary = created.Count == 0 ? heading : heading + "\n\nCreated " + string.Join(", ", created) + ".";
+		string summary = created.Count == 0 ? heading : heading + "\nCreated " + string.Join(", ", created) + ".";
 		return AppendEnhancementSummary(summary, enhancements);
 	}
 
 	private static string BuildPlacementHeading(string templateName, string description) =>
 		"Placed Template: " + templateName +
-		(string.IsNullOrWhiteSpace(description) ? string.Empty : "\n\n" + description.Trim().TrimEnd('.'));
+		(string.IsNullOrWhiteSpace(description) ? string.Empty : "\n" + description.Trim().TrimEnd('.'));
 
 	private static string AppendEnhancementSummary(string summary, PlacementEnhancementResult enhancements)
 	{
@@ -2067,7 +2067,7 @@ internal static class CommonFunctions
 		}
 		if ((int)field.FieldType == 1 || (int)field.FieldType == 0)
 		{
-			return (value is int num2) ? num2 : int.Parse(text, CultureInfo.InvariantCulture);
+			return value is short or int ? value : int.Parse(text, CultureInfo.InvariantCulture);
 		}
 		if ((int)field.FieldType == 2)
 		{

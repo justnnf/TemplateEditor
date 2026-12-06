@@ -177,9 +177,9 @@ internal static class AddinConfiguration
 		return (openFileDialog.ShowDialog() == true) ? openFileDialog.FileName : null;
 	}
 
-	public static bool ShowSettingsWindow()
+	public static bool ShowSettingsWindow(bool showAttributeOverrides = false)
 	{
-		TemplateSettingsWindow templateSettingsWindow = new TemplateSettingsWindow(Settings);
+		TemplateSettingsWindow templateSettingsWindow = new TemplateSettingsWindow(Settings, showAttributeOverrides);
 		if (templateSettingsWindow.ShowDialog() != true)
 		{
 			return false;

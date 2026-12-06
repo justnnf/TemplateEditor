@@ -222,7 +222,7 @@ internal sealed class TemplateSettingsWindow : ArcGIS.Desktop.Framework.Controls
 
 	public TemplateEditorSettings Settings { get; }
 
-	public TemplateSettingsWindow(TemplateEditorSettings settings)
+	public TemplateSettingsWindow(TemplateEditorSettings settings, bool showAttributeOverrides = false)
 	{
 		Settings = settings.Clone();
 		if (TryFindResource("Esri_Button") is Style buttonStyle)
@@ -324,10 +324,10 @@ internal sealed class TemplateSettingsWindow : ArcGIS.Desktop.Framework.Controls
 		};
 		_regenerateAssociationRulesButton.Click += RegenerateAssociationRulesButton_Click;
 		ApplyControlToolTips();
-		base.Content = BuildContent();
+		base.Content = BuildContent(showAttributeOverrides);
 	}
 
-	private UIElement BuildContent()
+	private UIElement BuildContent(bool showAttributeOverrides)
 	{
 		DockPanel dockPanel = new DockPanel
 		{
@@ -357,21 +357,22 @@ internal sealed class TemplateSettingsWindow : ArcGIS.Desktop.Framework.Controls
 		};
 		DockPanel.SetDock(element2, Dock.Bottom);
 		dockPanel.Children.Add(element2);
-		dockPanel.Children.Add(BuildSettingsTabs());
+		dockPanel.Children.Add(BuildSettingsTabs(showAttributeOverrides));
 		return dockPanel;
 	}
 
-	private UIElement BuildSettingsTabs()
+	private UIElement BuildSettingsTabs(bool showAttributeOverrides)
 	{
 		var tabs = new TabControl { Margin = new Thickness(12) };
 		tabs.Items.Add(new TabItem { Header = "General", Content = BuildGeneralTab() });
 		tabs.Items.Add(new TabItem { Header = "Line Split", Content = BuildLineSplitTab() });
 		tabs.Items.Add(new TabItem { Header = "Parallel Copy", Content = BuildParallelCopyTab() });
 		tabs.Items.Add(new TabItem { Header = "Associations", Content = BuildAssociationTab() });
-		tabs.Items.Add(new TabItem { Header = "Attribute Overrides", Content = BuildAttributeOverridesTab() });
+		var attributeOverrides = new TabItem { Header = "Attribute Overrides", Content = BuildAttributeOverridesTab() };
+		tabs.Items.Add(attributeOverrides);
 		if (PlacementTestOptionsPage.IsPlacementTestEnabled)
 			tabs.Items.Add(new TabItem { Header = "Placement Test", Content = new PlacementTestView() });
-		tabs.SelectedIndex = 0;
+		tabs.SelectedItem = showAttributeOverrides ? attributeOverrides : tabs.Items[0];
 		return tabs;
 	}
 

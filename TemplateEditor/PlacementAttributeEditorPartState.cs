@@ -10,6 +10,10 @@ internal sealed class PlacementAttributeEditorPartState
 
 	public string DetailText { get; set; }
 
+	public string SubtypeLabel { get; set; }
+
+	public string SchemaDefaultLabel { get; set; }
+
 	public int FeatureId { get; set; }
 
 	public SimpleTemplate Template { get; set; }
