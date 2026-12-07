@@ -3,7 +3,6 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Data;
 using ArcGIS.Desktop.Framework.Events;
@@ -115,10 +114,11 @@ internal static class PlacementMapPrompt
                 or OverlayControlRelativePosition.TopRight ? 0 : 1;
 
             var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            double mapWidth = map.GetViewSize().Width;
+            var mapSize = map.GetViewSize();
+            double mapWidth = mapSize.Width;
             double contentWidth = mapWidth > 64 ? Math.Min(width, mapWidth - 56) : width;
             var previousFocus = Keyboard.FocusedElement;
-            var panel = new StackPanel { Width = contentWidth, Margin = new Thickness(12) };
+            var panel = new StackPanel { Width = contentWidth, Margin = new Thickness(DialogAppearance.PlacementInset) };
             var heading = new TextBlock
             {
                 Text = title,
@@ -133,7 +133,15 @@ internal static class PlacementMapPrompt
 
             var border = new Grid { Focusable = true };
             border.Children.Add(CreateTranslucentSurface());
-            border.Children.Add(panel);
+            var viewport = new ScrollViewer
+            {
+                Content = panel,
+                Focusable = false,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                MaxHeight = mapSize.Height > 64 ? mapSize.Height - 24 : double.PositiveInfinity
+            };
+            border.Children.Add(viewport);
             border.SetResourceReference(TextBlock.ForegroundProperty, "Esri_TextControlBrush");
             border.PreviewKeyDown += (_, args) =>
             {
@@ -226,7 +234,7 @@ internal static class PlacementMapPrompt
         if (input != null)
             panel.Children.Add(input);
 
-        panel.Children.Add(CreateActions(cancelLabel, (_, _) => finish(false), confirmLabel, (_, _) =>
+        panel.Children.Add(DialogAppearance.CreatePlacementActions(cancelLabel, (_, _) => finish(false), confirmLabel, (_, _) =>
         {
             if (canConfirm?.Invoke() != false)
                 finish(true);
@@ -234,34 +242,4 @@ internal static class PlacementMapPrompt
         return panel;
     }
 
-    internal static UniformGrid CreateActions(string cancelLabel, RoutedEventHandler cancelClick,
-        string confirmLabel, RoutedEventHandler confirmClick)
-    {
-        var row = new UniformGrid
-        {
-            Columns = 2,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            Margin = new Thickness(0, 10, 0, 0)
-        };
-        row.Children.Add(MakeButton(cancelLabel, cancelClick, new Thickness(0, 0, 4, 0)));
-        row.Children.Add(MakeButton(confirmLabel, confirmClick, new Thickness(4, 0, 0, 0)));
-        return row;
-    }
-
-    private static Button MakeButton(string label, RoutedEventHandler click, Thickness margin)
-    {
-        var button = new Button
-        {
-            Content = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center },
-            MinHeight = 30,
-            Margin = margin,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            VerticalAlignment = VerticalAlignment.Stretch,
-            Padding = new Thickness(6, 4, 6, 4)
-        };
-        System.Windows.Automation.AutomationProperties.SetName(button, label);
-        button.SetResourceReference(FrameworkElement.StyleProperty, "Esri_Button");
-        button.Click += click;
-        return button;
-    }
 }

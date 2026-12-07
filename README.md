@@ -1,4 +1,4 @@
-# Template Editor 3.4.1
+# Template Editor 3.4.2
 
 Template Editor is an ArcGIS Pro 3.5.9 add-in for placing configured utility templates from a JSON configuration file. It supports simple feature templates, grouped template layouts, non-spatial table records, placement previews, line splitting, parallel copy workflows, and Utility Network association prompts.
 
@@ -42,7 +42,7 @@ dotnet build TemplateEditor.csproj -c Release
 
 Personal preferences are in **Project > Options > Template Editor > Appearance & feedback** and **Find Asset**. The **Templates** dockpane menu opens **Template Settings** for template source and placement configuration. Choose **Session Overrides** to open the **Attribute Overrides** tab directly. Placement Test is off by default; enable it under **Project > Options > Template Editor > Advanced**, then reopen Template Settings.
 
-Every normal build also copies the package to `Release` with the version from `TemplateEditor.csproj`. For version 3.4.1, the file is `Release/TemplateEditor.ArcPro.3.5.v.3.4.1.esriAddinX`. A Debug build also installs the add-in locally by default; pass `-p:AutoDeployArcGISAddIn=false` to build Debug without installing it.
+Every normal build also copies the package to `Release` with the version from `TemplateEditor.csproj`. For version 3.4.2, the file is `Release/TemplateEditor.ArcPro.3.5.v.3.4.2.esriAddinX`. A Debug build also installs the add-in locally by default; pass `-p:AutoDeployArcGISAddIn=false` to build Debug without installing it.
 
 Use an explicit MSBuild target when needed:
 

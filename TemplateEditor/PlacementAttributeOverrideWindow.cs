@@ -109,14 +109,14 @@ internal sealed partial class PlacementAttributeOverrideWindow : ProWindow
 		{
 			BorderBrush = PanelBorderBrush,
 			BorderThickness = new Thickness(0.0, 1.0, 0.0, 0.0),
-			Padding = new Thickness(10, 7, 10, 7),
+			Padding = new Thickness(DialogAppearance.PlacementInset, 8, DialogAppearance.PlacementInset, 8),
 			Child = BuildFooter()
 		};
 		DockPanel.SetDock(element, Dock.Bottom);
 		dockPanel.Children.Add(element);
 		Grid grid = new Grid
 		{
-			Margin = new Thickness(10.0)
+			Margin = new Thickness(DialogAppearance.PlacementInset)
 		};
 		grid.RowDefinitions.Add(new RowDefinition
 		{
@@ -605,7 +605,7 @@ internal sealed partial class PlacementAttributeOverrideWindow : ProWindow
 
 	private UIElement BuildFooter()
 	{
-		const double buttonHeight = 28;
+		const double buttonHeight = DialogAppearance.PlacementActionHeight;
 		Grid grid = new Grid();
 		grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 		grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -669,22 +669,13 @@ internal sealed partial class PlacementAttributeOverrideWindow : ProWindow
 			HorizontalAlignment = HorizontalAlignment.Right,
 			VerticalAlignment = VerticalAlignment.Center
 		};
-		Button element = new Button
-		{
-			Content = "Cancel",
-			Padding = new Thickness(14, 0, 14, 0),
-			Margin = new Thickness(0.0, 0.0, 8.0, 0.0),
-			IsCancel = true,
-			Height = buttonHeight,
-		};
-		Button button4 = new Button
-		{
-			Content = "Use These Values",
-			Padding = new Thickness(14, 0, 14, 0),
-			IsDefault = true,
-			Height = buttonHeight,
-		};
-		button4.Click += SaveButton_Click;
+		Button element = DialogAppearance.CreatePlacementButton("Cancel", (_, _) => DialogResult = false);
+		element.MinWidth = 80;
+		element.Margin = new Thickness(0, 0, DialogAppearance.PlacementActionGap, 0);
+		element.IsCancel = true;
+
+		Button button4 = DialogAppearance.CreatePlacementButton("Use These Values", SaveButton_Click);
+		button4.IsDefault = true;
 		stackPanel2.Children.Add(element);
 		stackPanel2.Children.Add(button4);
 		grid.Children.Add(stackPanel2);

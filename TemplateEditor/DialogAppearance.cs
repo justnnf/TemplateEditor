@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Media;
 using ArcGIS.Desktop.Framework;
@@ -22,6 +23,39 @@ internal static class DialogAppearance
 	internal static Brush SecondaryForeground => Brush("#CDCDCD", "#606060");
 	internal static Brush Accent => new SolidColorBrush((Color)ColorConverter.ConvertFromString("#007AC2"));
 	internal static Brush AccentHover => new SolidColorBrush((Color)ColorConverter.ConvertFromString("#2080E0"));
+
+	internal const double PlacementInset = 12;
+	internal const double PlacementActionGap = 8;
+	internal const double PlacementActionHeight = 30;
+
+	internal static Button CreatePlacementButton(string label, RoutedEventHandler click)
+	{
+		var button = new Button
+		{
+			Content = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center },
+			MinHeight = PlacementActionHeight,
+			Padding = new Thickness(10, 3, 10, 3)
+		};
+		System.Windows.Automation.AutomationProperties.SetName(button, label);
+		button.SetResourceReference(FrameworkElement.StyleProperty, "Esri_Button");
+		button.Click += click;
+		return button;
+	}
+
+	internal static UniformGrid CreatePlacementActions(string secondaryLabel, RoutedEventHandler secondaryClick,
+		string primaryLabel, RoutedEventHandler primaryClick, bool dialogKeyboardActions = false)
+	{
+		var row = new UniformGrid { Columns = 2, Margin = new Thickness(0, PlacementInset, 0, 0) };
+		Button secondary = CreatePlacementButton(secondaryLabel, secondaryClick);
+		secondary.Margin = new Thickness(0, 0, PlacementActionGap / 2, 0);
+		secondary.IsCancel = dialogKeyboardActions;
+		Button primary = CreatePlacementButton(primaryLabel, primaryClick);
+		primary.Margin = new Thickness(PlacementActionGap / 2, 0, 0, 0);
+		primary.IsDefault = dialogKeyboardActions;
+		row.Children.Add(secondary);
+		row.Children.Add(primary);
+		return row;
+	}
 
 	internal static void ApplySquareButtonTemplate(Style style)
 	{

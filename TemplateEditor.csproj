@@ -22,7 +22,7 @@
     <AddInImage>Images\AddInDesktopMap.png</AddInImage>
     <AddInAuthor>J. Foltinek</AddInAuthor>
     <AddInCompany>FortisAlberta</AddInCompany>
-    <AddInVersion>3.4.1</AddInVersion>
+    <AddInVersion>3.4.2</AddInVersion>
     <ArcGISProReleaseVersion>3.5</ArcGISProReleaseVersion>
     <ReleaseDirectory>$(MSBuildProjectDirectory)\Release\</ReleaseDirectory>
   </PropertyGroup>

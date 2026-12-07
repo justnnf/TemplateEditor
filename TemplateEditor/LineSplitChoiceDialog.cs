@@ -2,7 +2,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 
 namespace TemplateEditor;
@@ -19,12 +18,6 @@ internal sealed class LineSplitChoiceDialog : ArcGIS.Desktop.Framework.Controls.
 	private static Brush SurfaceBrush => DialogAppearance.InputBackground;
 
 	private static Brush PrimaryTextBrush => DialogAppearance.Foreground;
-
-	private static Brush ControlBorderBrush => DialogAppearance.ControlBorder;
-
-	private static Brush ButtonBackgroundBrush => DialogAppearance.ButtonBackground;
-
-	private static Brush ButtonHoverBrush => DialogAppearance.ButtonHoverBackground;
 
 	public bool SplitAtStart => _startCheckBox != null && _startCheckBox.IsChecked == true;
 
@@ -68,7 +61,7 @@ internal sealed class LineSplitChoiceDialog : ArcGIS.Desktop.Framework.Controls.
 	{
 		StackPanel stackPanel = new StackPanel
 		{
-			Margin = new Thickness(16.0),
+			Margin = new Thickness(DialogAppearance.PlacementInset),
 			Background = WindowBackgroundBrush
 		};
 		stackPanel.Children.Add(new TextBlock
@@ -86,60 +79,11 @@ internal sealed class LineSplitChoiceDialog : ArcGIS.Desktop.Framework.Controls.
 		{
 			stackPanel.Children.Add(_endCheckBox);
 		}
-		UniformGrid stackPanel2 = new UniformGrid
-		{
-			Columns = 2,
-			HorizontalAlignment = HorizontalAlignment.Stretch,
-			Margin = new Thickness(0.0, 16.0, 0.0, 0.0)
-		};
-		Button button = new Button
-		{
-			Content = "Skip",
-			MinWidth = 88.0,
-			Margin = new Thickness(0, 0, 4, 0),
-			Padding = new Thickness(12.0, 4.0, 12.0, 4.0),
-			Style = CreateButtonStyle()
-		};
-		button.Click += delegate
-		{
-			Accepted = false;
-			Close();
-		};
-		Button button2 = new Button
-		{
-			Margin = new Thickness(4, 0, 0, 0),
-			Content = "Split",
-			MinWidth = 88.0,
-			Padding = new Thickness(12.0, 4.0, 12.0, 4.0),
-			Style = CreateButtonStyle()
-		};
-		button2.Click += delegate
+		stackPanel.Children.Add(DialogAppearance.CreatePlacementActions("Skip", (_, _) => Close(), "Split", (_, _) =>
 		{
 			Accepted = SplitAtStart || SplitAtEnd;
 			Close();
-		};
-		stackPanel2.Children.Add(button);
-		stackPanel2.Children.Add(button2);
-		stackPanel.Children.Add(stackPanel2);
+		}, dialogKeyboardActions: true));
 		return stackPanel;
-	}
-
-	private static Style CreateButtonStyle()
-	{
-		Style style = new Style(typeof(Button));
-		style.Setters.Add(new Setter(Control.BackgroundProperty, ButtonBackgroundBrush));
-		style.Setters.Add(new Setter(Control.ForegroundProperty, PrimaryTextBrush));
-		style.Setters.Add(new Setter(Control.BorderBrushProperty, ControlBorderBrush));
-		style.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(1.0)));
-		DialogAppearance.ApplySquareButtonTemplate(style);
-		Trigger trigger = new Trigger
-		{
-			Property = UIElement.IsMouseOverProperty,
-			Value = true
-		};
-		trigger.Setters.Add(new Setter(Control.BackgroundProperty, ButtonHoverBrush));
-		trigger.Setters.Add(new Setter(Control.ForegroundProperty, PrimaryTextBrush));
-		style.Triggers.Add(trigger);
-		return style;
 	}
 }

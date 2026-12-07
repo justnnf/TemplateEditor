@@ -52,7 +52,7 @@ internal sealed class ParallelCopyPromptDialog : ArcGIS.Desktop.Framework.Contro
 		base.Foreground = PrimaryTextBrush;
 		var grid = new StackPanel
 		{
-			Margin = new Thickness(12),
+			Margin = new Thickness(DialogAppearance.PlacementInset),
 			Background = completeInMap == null ? WindowBackgroundBrush : null
 		};
 		var grid2 = new Grid();
@@ -128,7 +128,7 @@ internal sealed class ParallelCopyPromptDialog : ArcGIS.Desktop.Framework.Contro
 		stackPanel.Children.Add(_rightRadioButton);
 		Grid.SetColumn(stackPanel, 2);
 		grid2.Children.Add(stackPanel);
-		var actions = PlacementMapPrompt.CreateActions("Draw instead", (_, _) => Complete(false), "Create", OnCreateClicked);
+		var actions = DialogAppearance.CreatePlacementActions("Draw instead", (_, _) => Complete(false), "Create", OnCreateClicked, dialogKeyboardActions: completeInMap == null);
 		grid.Children.Add(actions);
 		base.Content = grid;
 		base.Loaded += delegate

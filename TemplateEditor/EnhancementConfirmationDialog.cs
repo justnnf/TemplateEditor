@@ -1,6 +1,5 @@
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 
 namespace TemplateEditor;
@@ -17,12 +16,6 @@ internal sealed class EnhancementConfirmationDialog : ArcGIS.Desktop.Framework.C
 	private static Brush WindowBackgroundBrush => DialogAppearance.Background;
 
 	private static Brush PrimaryTextBrush => DialogAppearance.Foreground;
-
-	private static Brush ControlBorderBrush => DialogAppearance.ControlBorder;
-
-	private static Brush ButtonBackgroundBrush => DialogAppearance.ButtonBackground;
-
-	private static Brush ButtonHoverBrush => DialogAppearance.ButtonHoverBackground;
 
 	public EnhancementConfirmationDialog(string title, string message)
 		: this(title, message, "Yes", "No")
@@ -55,7 +48,7 @@ internal sealed class EnhancementConfirmationDialog : ArcGIS.Desktop.Framework.C
 	{
 		StackPanel stackPanel = new StackPanel
 		{
-			Margin = new Thickness(14.0),
+			Margin = new Thickness(DialogAppearance.PlacementInset),
 			Background = WindowBackgroundBrush
 		};
 		stackPanel.Children.Add(new TextBlock
@@ -65,62 +58,11 @@ internal sealed class EnhancementConfirmationDialog : ArcGIS.Desktop.Framework.C
 			Foreground = PrimaryTextBrush,
 			MaxWidth = 320.0
 		});
-		UniformGrid stackPanel2 = new UniformGrid
-		{
-			Columns = 2,
-			HorizontalAlignment = HorizontalAlignment.Stretch,
-			Margin = new Thickness(0.0, 12.0, 0.0, 0.0)
-		};
-		Button button = new Button
-		{
-			Content = _cancelLabel,
-			MinWidth = 72.0,
-			Margin = new Thickness(0, 0, 4, 0),
-			Padding = new Thickness(10.0, 3.0, 10.0, 3.0),
-			IsCancel = true,
-			Style = CreateButtonStyle()
-		};
-		button.Click += delegate
-		{
-			Accepted = false;
-			Close();
-		};
-		Button button2 = new Button
-		{
-			Margin = new Thickness(4, 0, 0, 0),
-			Content = _confirmLabel,
-			MinWidth = 72.0,
-			Padding = new Thickness(10.0, 3.0, 10.0, 3.0),
-			IsDefault = true,
-			Style = CreateButtonStyle()
-		};
-		button2.Click += delegate
+		stackPanel.Children.Add(DialogAppearance.CreatePlacementActions(_cancelLabel, (_, _) => Close(), _confirmLabel, (_, _) =>
 		{
 			Accepted = true;
 			Close();
-		};
-		stackPanel2.Children.Add(button);
-		stackPanel2.Children.Add(button2);
-		stackPanel.Children.Add(stackPanel2);
+		}, dialogKeyboardActions: true));
 		return stackPanel;
-	}
-
-	private static Style CreateButtonStyle()
-	{
-		Style style = new Style(typeof(Button));
-		style.Setters.Add(new Setter(Control.BackgroundProperty, ButtonBackgroundBrush));
-		style.Setters.Add(new Setter(Control.ForegroundProperty, PrimaryTextBrush));
-		style.Setters.Add(new Setter(Control.BorderBrushProperty, ControlBorderBrush));
-		style.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(1.0)));
-		DialogAppearance.ApplySquareButtonTemplate(style);
-		Trigger trigger = new Trigger
-		{
-			Property = UIElement.IsMouseOverProperty,
-			Value = true
-		};
-		trigger.Setters.Add(new Setter(Control.BackgroundProperty, ButtonHoverBrush));
-		trigger.Setters.Add(new Setter(Control.ForegroundProperty, PrimaryTextBrush));
-		style.Triggers.Add(trigger);
-		return style;
 	}
 }
