@@ -7,6 +7,31 @@ namespace TemplateEditor.Tests;
 public sealed class TemplateValidationTests
 {
     [Fact]
+    public void ValidateTemplateStructure_ResolvesPartsFromTheConfigurationBeingValidated()
+    {
+        var errors = new List<string>();
+        var definitions = new[] { new SimpleTemplate { Name = "Switch" } };
+        var group = new GroupTemplate
+        {
+            Name = "Equipment group",
+            SimpleTemplates = new()
+            {
+                new() { Name = "Switch", FeatureId = 1 },
+                new() { Name = "Switch", FeatureId = 2 }
+            }
+        };
+
+        CommonFunctions.ValidateTemplateStructure(definitions, new[] { group }, errors);
+
+        Assert.Empty(errors);
+
+        group.SimpleTemplates.Add(new SimpleTemplateReference { Name = "Missing", FeatureId = 3 });
+        CommonFunctions.ValidateTemplateStructure(definitions, new[] { group }, errors);
+
+        Assert.Contains("'Missing' (part 3)", Assert.Single(errors));
+    }
+
+    [Fact]
     public void ValidateTemplateStructure_AllowsRepeatedPartNames()
     {
         var errors = new List<string>();

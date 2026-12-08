@@ -1,5 +1,10 @@
 using System;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Documents;
+using System.Windows.Automation;
+using System.Runtime.InteropServices;
+using ArcGIS.Desktop.Framework.Controls;
 using System.Windows.Threading;
 using System.Windows.Media;
 using ArcGIS.Desktop.Framework;
@@ -76,6 +81,108 @@ internal static class DialogService
 				});
 			}, Array.Empty<object>());
 		}
+	}
+
+	internal static void ShowConfigurationValidationReport(CommonFunctions.ConfigurationValidationReport report)
+	{
+		var window = new ProWindow
+		{
+			Title = "Template Configuration Validation",
+			Owner = Application.Current?.MainWindow,
+			WindowStartupLocation = WindowStartupLocation.CenterOwner,
+			ShowInTaskbar = false,
+			Width = 720,
+			Height = report.HasDetails ? 540 : 220,
+			MinWidth = 360,
+			MinHeight = 220,
+			FontFamily = new FontFamily("Segoe UI"),
+			FontSize = 12
+		};
+		var panel = new DockPanel { Margin = new Thickness(DialogAppearance.PlacementInset) };
+		var heading = new TextBlock
+		{
+			Text = report.Summary,
+			TextWrapping = TextWrapping.Wrap,
+			FontWeight = FontWeights.SemiBold,
+			Margin = new Thickness(0, 0, 0, DialogAppearance.PlacementActionGap)
+		};
+		DockPanel.SetDock(heading, Dock.Top);
+		panel.Children.Add(heading);
+		var footer = new DockPanel { Margin = new Thickness(0, DialogAppearance.PlacementActionGap, 0, 0) };
+		var close = DialogAppearance.CreatePlacementButton("Close", (_, _) => window.Close());
+		close.IsCancel = true;
+		close.MinWidth = 80;
+		DockPanel.SetDock(close, Dock.Right);
+		footer.Children.Add(close);
+
+		var copy = DialogAppearance.CreatePlacementButton("Copy report", (sender, _) =>
+		{
+			try
+			{
+				Clipboard.SetText(report.CopyText);
+				((TextBlock)((Button)sender).Content).Text = "Report copied";
+			}
+			catch (ExternalException)
+			{
+				Show("The clipboard is busy. Try copying the report again.", window.Title);
+			}
+		});
+		copy.HorizontalAlignment = HorizontalAlignment.Left;
+		footer.Children.Add(copy);
+		DockPanel.SetDock(footer, Dock.Bottom);
+		panel.Children.Add(footer);
+
+		var document = new FlowDocument
+		{
+			PagePadding = new Thickness(4, 0, 12, 0),
+			FontFamily = window.FontFamily,
+			FontSize = window.FontSize,
+			ColumnWidth = double.PositiveInfinity
+		};
+		document.SetResourceReference(FlowDocument.ForegroundProperty, "Esri_TextControlBrush");
+		foreach (var (title, items) in report.Sections)
+		{
+			var sectionHeading = new Paragraph(new Run(title))
+			{
+				FontSize = 13,
+				FontWeight = FontWeights.SemiBold,
+				Margin = new Thickness(0, 12, 0, 6),
+				KeepWithNext = true
+			};
+			AutomationProperties.SetHeadingLevel(sectionHeading, AutomationHeadingLevel.Level2);
+			document.Blocks.Add(sectionHeading);
+			var list = new System.Windows.Documents.List
+			{
+				MarkerStyle = TextMarkerStyle.Disc,
+				Margin = new Thickness(0, 0, 0, 6),
+				Padding = new Thickness(18, 0, 0, 0)
+			};
+			foreach (string item in items)
+			{
+				var paragraph = new Paragraph { Margin = new Thickness(0, 0, 0, 8) };
+				string[] lines = item.Split('\n');
+				paragraph.Inlines.Add(new Run(lines[0]));
+				foreach (string line in lines.AsSpan(1))
+				{
+					paragraph.Inlines.Add(new LineBreak());
+					paragraph.Inlines.Add(new Run(line.TrimStart()));
+				}
+				list.ListItems.Add(new ListItem(paragraph));
+			}
+			document.Blocks.Add(list);
+		}
+
+		var details = new FlowDocumentScrollViewer
+		{
+			Document = document,
+			VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+			HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+			IsToolBarVisible = false
+		};
+		AutomationProperties.SetName(details, "Validation details");
+		panel.Children.Add(details);
+		window.Content = panel;
+		window.ShowDialog();
 	}
 
 	private static ImageSource CreateNotificationIcon(FeedbackSeverity severity)

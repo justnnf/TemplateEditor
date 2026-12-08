@@ -97,7 +97,7 @@
             </StackPanel>
             <StackPanel Grid.Column="1" Visibility="{Binding IsFolder, Converter={StaticResource VisibleWhenFalse}}">
               <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-              <TextBlock Text="{Binding DescriptionText}" TextTrimming="CharacterEllipsis"
+              <TextBlock Text="{Binding DescriptionText}" FontSize="10" TextWrapping="Wrap"
                          Foreground="{DynamicResource Esri_TextStyleSubduedBrush}"/>
             </StackPanel>
           </Grid>

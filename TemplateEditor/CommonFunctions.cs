@@ -1974,52 +1974,24 @@ internal static class CommonFunctions
 
 	private static async Task<object> GetDatabaseFieldValueFromConfigValue(Dictionary<string, object> defaultFieldValues, Subtype subtype, List<Field> fields, string fieldName, double rotationDegrees = 0.0)
 	{
-		object fieldValue = null;
 		bool hasConfiguredFieldValue = defaultFieldValues.TryGetValue(fieldName, out var rawConfigFieldValue);
-		object configFieldValue = GetObjectValue(rawConfigFieldValue);
-		Field field = fields.FirstOrDefault((Field n) => string.Equals(n.Name, fieldName, StringComparison.OrdinalIgnoreCase));
+		Field field = fields.FirstOrDefault(candidate => string.Equals(candidate.Name, fieldName, StringComparison.OrdinalIgnoreCase));
 		if (field == null)
+			throw new InvalidOperationException($"Field '{fieldName}' was not found.");
+
+		object value = GetSymbolRotationFieldValue(ReadConfiguredFieldValue(rawConfigFieldValue), hasConfiguredFieldValue, field, fieldName, rotationDegrees);
+		return await QueuedTask.Run(() =>
 		{
-			throw new InvalidOperationException("Field '" + fieldName + "' was not found.");
-		}
-		configFieldValue = GetSymbolRotationFieldValue(configFieldValue, hasConfiguredFieldValue, field, fieldName, rotationDegrees);
-		await QueuedTask.Run((Action)delegate
-		{
-			if (subtype != null)
-			{
-				Domain domain = field.GetDomain(subtype);
-				if (domain != null)
-				{
-					fieldValue = GetCodedDomainValue(domain, configFieldValue);
-				}
-				else
-				{
-					domain = field.GetDomain((Subtype)null);
-					if (domain != null)
-					{
-						fieldValue = GetCodedDomainValue(domain, configFieldValue);
-					}
-					else
-					{
-						fieldValue = ConvertValueToFieldType(field, configFieldValue, subtype);
-					}
-				}
-			}
-			else
-			{
-				Domain domain2 = field.GetDomain((Subtype)null);
-				if (domain2 != null)
-				{
-					fieldValue = GetCodedDomainValue(domain2, configFieldValue);
-				}
-				else
-				{
-					fieldValue = ConvertValueToFieldType(field, configFieldValue, subtype);
-				}
-			}
-		}, TaskCreationOptions.None);
-		return fieldValue;
+			Domain domain = field.GetDomain(subtype) ?? (subtype == null ? null : field.GetDomain(null));
+			return ConvertDatabaseFieldValue(field, subtype, domain, value);
+		});
 	}
+
+	private static object ReadConfiguredFieldValue(object value) =>
+		value is JsonElement { ValueKind: JsonValueKind.Number } number ? number.GetRawText() : GetObjectValue(value);
+
+	private static object ConvertDatabaseFieldValue(Field field, Subtype subtype, Domain domain, object value) =>
+		domain is CodedValueDomain ? GetCodedDomainValue(domain, value) : ConvertValueToFieldType(field, value, subtype);
 
 	private static object GetSymbolRotationFieldValue(object configFieldValue, bool hasConfiguredFieldValue, Field field, string configFieldName, double rotationDegrees)
 	{
@@ -2061,23 +2033,21 @@ internal static class CommonFunctions
 			}
 			return Convert.ToInt32(value2, CultureInfo.InvariantCulture);
 		}
-		if ((int)field.FieldType == 13)
+		string input = Convert.ToString(value, CultureInfo.InvariantCulture);
+		return field.FieldType switch
 		{
-			return (value is long num) ? num : long.Parse(text, CultureInfo.InvariantCulture);
-		}
-		if ((int)field.FieldType == 1 || (int)field.FieldType == 0)
-		{
-			return value is short or int ? value : int.Parse(text, CultureInfo.InvariantCulture);
-		}
-		if ((int)field.FieldType == 2)
-		{
-			return (value is float num3) ? num3 : float.Parse(text, CultureInfo.InvariantCulture);
-		}
-		if ((int)field.FieldType == 3)
-		{
-			return (value is double num4) ? num4 : double.Parse(text, CultureInfo.InvariantCulture);
-		}
-		return value;
+			FieldType.SmallInteger => short.Parse(input, CultureInfo.InvariantCulture),
+			FieldType.Integer => int.Parse(input, CultureInfo.InvariantCulture),
+			FieldType.BigInteger => long.Parse(input, CultureInfo.InvariantCulture),
+			FieldType.Single => float.Parse(input, CultureInfo.InvariantCulture),
+			FieldType.Double => double.Parse(input, CultureInfo.InvariantCulture),
+			FieldType.Date when value is string => DateTime.Parse(input, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
+			FieldType.DateOnly when value is string => DateOnly.Parse(input, CultureInfo.InvariantCulture),
+			FieldType.TimeOnly when value is string => TimeOnly.Parse(input, CultureInfo.InvariantCulture),
+			FieldType.TimestampOffset when value is string => DateTimeOffset.Parse(input, CultureInfo.InvariantCulture),
+			FieldType.GUID when value is string => Guid.Parse(input),
+			_ => value
+		};
 	}
 
 	private static bool IsSymbolRotationField(string fieldName)
@@ -2230,125 +2200,242 @@ internal static class CommonFunctions
 		return ResolveCodedDomainDescription(codedDomain, description) ?? codedDomain.GetCodedValue(description);
 	}
 
-	public static async Task<string> ValidateConfiguration()
+	internal sealed record ConfigurationValidationReport(IReadOnlyList<string> Errors,
+		IReadOnlyList<string> MapIssues, IReadOnlyList<string> RuntimeValues,
+		IReadOnlyList<string> CatalogNotes, IReadOnlyList<string> NotChecked)
 	{
-		// Validation moves from cheap structural checks to map/schema checks so the
-		// user sees the root configuration issue before downstream noise.
-		TemplateConfig templates = GetLoadedTemplateConfigOrThrow();
-		string message = null;
-		List<string> errors = new List<string>();
-		List<SimpleTemplate> configuredSimpleTemplates = templates.SimpleTemplates ?? new List<SimpleTemplate>();
-		List<GroupTemplate> configuredGroupTemplates = templates.GroupTemplates ?? new List<GroupTemplate>();
-		ValidateTemplateStructure(configuredSimpleTemplates, configuredGroupTemplates, errors);
-		if (errors.Count > 0)
+		internal bool HasDetails => Errors.Count + MapIssues.Count + RuntimeValues.Count + CatalogNotes.Count + NotChecked.Count > 0;
+		internal string Summary => Errors.Count + MapIssues.Count == 0
+			? (HasDetails ? "No configuration errors or map compatibility issues found. See validation details for advisories." : "Configuration validation passed.")
+			: $"Validation found {Errors.Count} configuration errors and {MapIssues.Count} map compatibility issues.";
+
+		internal IEnumerable<(string Title, IReadOnlyList<string> Items)> Sections
 		{
-			return string.Join("\n", errors);
-		}
-		foreach (SimpleTemplate template in templates.SimpleTemplates)
-		{
-			string error = ValidateLayerOrTableName(template);
-			if (error != null)
+			get
 			{
-				errors.Add(error);
+				if (Errors.Count > 0) yield return ("Configuration errors", Errors);
+				if (MapIssues.Count > 0) yield return ("Map compatibility", MapIssues);
+				if (RuntimeValues.Count > 0) yield return ("Values to verify at placement", RuntimeValues);
+				if (CatalogNotes.Count > 0) yield return ("Association rule catalog advisories", CatalogNotes);
+				if (NotChecked.Count > 0) yield return ("Not checked", NotChecked);
 			}
 		}
-		if (errors.Count == 0)
-		{
-			foreach (SimpleTemplate template2 in templates.SimpleTemplates)
-			{
-				string error2 = await ValidateLayerOrTableFields(template2);
-				if (error2 != null)
-				{
-					errors.Add(error2);
-				}
-			}
-		}
-		if (errors.Count == 0)
-		{
-			foreach (SimpleTemplate template3 in templates.SimpleTemplates)
-			{
-				string error3 = await ValidateSubtypeAndDomains(template3);
-				if (error3 != null)
-				{
-					errors.Add(error3);
-				}
-			}
-		}
-		if (errors.Count == 0)
-		{
-			foreach (GroupTemplate groupTemplate in templates.GroupTemplates)
-			{
-				List<string> invalidTemplateNames = groupTemplate.SimpleTemplates
-					.Where(reference => TemplateCache.GetSimpleTemplate(reference) == null)
-					.Select(reference => reference.Name).ToList();
-				if (invalidTemplateNames.Count > 0)
-				{
-					string error4 = $"Group template {groupTemplate.Name} contains references to invalid simple template(s): {string.Join(", ", invalidTemplateNames)}.";
-					errors.Add(error4);
-				}
-			}
-		}
-		if (errors.Count == 0)
-		{
-			foreach (GroupTemplate groupTemplate2 in templates.GroupTemplates)
-			{
-				int distinctFeatureIdCount = groupTemplate2.SimpleTemplates.Select((SimpleTemplateReference n) => n.FeatureId).Distinct().Count();
-				if (distinctFeatureIdCount != groupTemplate2.SimpleTemplates.Count)
-				{
-					string error5 = "Group template " + groupTemplate2.Name + " has non-unique Feature IDs across its simple templates.";
-					errors.Add(error5);
-				}
-			}
-		}
-		if (errors.Count == 0)
-		{
-			foreach (GroupTemplate groupTemplate3 in templates.GroupTemplates)
-			{
-				List<SimpleTemplateReference> simpleTemplates = groupTemplate3.SimpleTemplates;
-				if (simpleTemplates == null || !simpleTemplates.Any((SimpleTemplateReference simpleTemplateReference) => simpleTemplateReference.FeatureId == 1))
-				{
-					errors.Add("Group template " + groupTemplate3.Name + " must include a simple template reference with FeatureId 1 to define the sketch feature.");
-				}
-			}
-		}
-		if (errors.Count == 0)
-		{
-			foreach (GroupTemplate groupTemplate4 in templates.GroupTemplates)
-			{
-				foreach (SimpleTemplateReference templateRef in groupTemplate4.SimpleTemplates)
-				{
-					SimpleTemplate template4 = TemplateCache.GetSimpleTemplate(templateRef);
-					string error6 = await ValidateGeometry(groupTemplate4, templateRef, template4);
-					if (error6 != null)
-					{
-						errors.Add(error6);
-					}
-				}
-			}
-		}
-		if (errors.Count == 0)
-		{
-			foreach (GroupTemplate groupTemplate5 in templates.GroupTemplates)
-			{
-				List<int> featureIds = (groupTemplate5.SimpleTemplates ?? new List<SimpleTemplateReference>()).Select((SimpleTemplateReference n) => n.FeatureId).ToList();
-				foreach (AssociationObject assoc in groupTemplate5.Associations ?? new List<AssociationObject>())
-				{
-					if (!featureIds.Contains(assoc.FromFeatureId) || !featureIds.Contains(assoc.ToFeatureId))
-					{
-						string error7 = "Group template " + groupTemplate5.Name + " has associations with invalid FeatureIDs.";
-						errors.Add(error7);
-					}
-				}
-			}
-		}
-		if (errors.Count > 0)
-		{
-			message = string.Join("\n", errors);
-		}
-		return message;
+
+		internal string CopyText => string.Join("\n\n", new[] { Summary }.Concat(Sections.Select(section =>
+			section.Title + "\n" + string.Join("\n\n", section.Items.Select(item => "• " + item.Replace("\n", "\n  "))))));
 	}
 
-	internal static void ValidateTemplateStructure(IReadOnlyList<SimpleTemplate> simpleTemplates, IReadOnlyList<GroupTemplate> groupTemplates, List<string> errors)
+	internal static async Task<ConfigurationValidationReport> ValidateConfigurationAsync()
+	{
+		TemplateConfig config = GetLoadedTemplateConfigOrThrow();
+		MapView view = MapView.Active;
+		var errors = new List<string>();
+		var groups = config.GroupTemplates;
+		var definitions = config.SimpleTemplates;
+		var groupParts = ValidateTemplateStructure(definitions, groups, errors);
+		var associations = new List<(GroupTemplate Group, AssociationObject Association, SimpleTemplate From, SimpleTemplate To)>();
+		foreach (GroupTemplate group in groups.Where(group => group?.SimpleTemplates != null))
+		{
+			var parts = group.SimpleTemplates.Where(part => part != null).ToLookup(part => part.FeatureId);
+			foreach (var duplicate in parts.Where(part => part.Count() > 1))
+				errors.Add($"Group '{group.Name}' repeats part ID {duplicate.Key}.");
+			if (!parts.Contains(1))
+				errors.Add($"Group '{group.Name}' needs part ID 1 for the placement sketch.");
+
+			foreach (AssociationObject association in group.Associations ?? Enumerable.Empty<AssociationObject>())
+			{
+				if (association == null)
+				{
+					errors.Add($"Group '{group.Name}' contains an empty association entry.");
+					continue;
+				}
+				string label = $"Group '{group.Name}', association {association.FromFeatureId} → {association.ToFeatureId}";
+				SimpleTemplateReference from = parts[association.FromFeatureId].FirstOrDefault();
+				SimpleTemplateReference to = parts[association.ToFeatureId].FirstOrDefault();
+				if (from == null || to == null)
+					errors.Add($"{label}: references a part ID that does not exist.");
+				else if (GetAssociationType(association.Type) == null)
+					errors.Add($"{label}: unsupported association type '{association.Type}'.");
+				else if (groupParts.TryGetValue(from, out var fromTemplate) && groupParts.TryGetValue(to, out var toTemplate))
+					associations.Add((group, association, fromTemplate, toTemplate));
+			}
+		}
+
+		var mapIssues = new List<string>();
+		var runtimeValues = new List<(string Field, string Target, int Count)>();
+		var catalogNotes = new List<string>();
+		var skipped = new List<string>();
+		var eligible = definitions.Where(template => template != null).GroupBy(template =>
+			(template.GroupLayer ?? string.Empty, template.SubtypeLayer ?? string.Empty));
+		foreach (var target in eligible.Where(target => string.IsNullOrWhiteSpace(target.Key.Item1)))
+			errors.Add($"Missing GroupLayer ({DescribeTemplates(target)}).");
+
+		if (view == null)
+			skipped.Add("Map targets, geometry, fields, and association rules. Open a map to check compatibility.");
+		else
+		{
+			var ruleCatalog = associations.Count > 0 ? AssociationRuleCatalog.Current : null;
+			bool mapChanged = false;
+			await QueuedTask.Run(() =>
+			{
+				var schemas = new Dictionary<SimpleTemplate, (GeometryType Shape, FeatureLayerInfo RuleInfo)>();
+				foreach (var target in eligible.Where(target => !string.IsNullOrWhiteSpace(target.Key.Item1)))
+				{
+					if (!ReferenceEquals(view, MapView.Active))
+					{
+						mapChanged = true;
+						return;
+					}
+
+					string label = string.Join(" / ", new[] { target.Key.Item1, target.Key.Item2 }.Where(name => !string.IsNullOrWhiteSpace(name)));
+					try
+					{
+						MapMember member = GetMapMemberForTemplate(target.First());
+						if (member == null)
+						{
+							mapIssues.Add($"Target '{label}' is missing from the active map ({DescribeTemplates(target)}).");
+							skipped.Add($"Field and geometry checks for '{label}'.");
+							continue;
+						}
+						using Table table = member is FeatureLayer layer ? layer.GetFeatureClass() : ((StandaloneTable)member).GetTable();
+						using TableDefinition definition = table.GetDefinition();
+						var fields = definition.GetFields().ToList();
+						var subtypes = definition.GetSubtypes().ToList();
+						try
+						{
+							var shape = definition is FeatureClassDefinition featureClass ? featureClass.GetShapeType() : (GeometryType)0;
+							string subtypeField = definition.GetSubtypeField();
+							var targetFindings = new List<(string Message, SimpleTemplate Template)>();
+							var fieldsWithoutDefaults = new List<string>();
+							foreach (SimpleTemplate template in target)
+							{
+								var info = ValidateTemplateValues(template, fields, subtypes, subtypeField, targetFindings, fieldsWithoutDefaults);
+								schemas[template] = (shape, info);
+							}
+							foreach (var finding in targetFindings.GroupBy(item => item.Message))
+								mapIssues.Add($"{label}: {finding.Key} ({DescribeTemplates(finding.Select(item => item.Template))}).");
+							foreach (var field in fieldsWithoutDefaults.GroupBy(name => name, StringComparer.OrdinalIgnoreCase))
+								runtimeValues.Add((field.Key, label, field.Count()));
+						}
+						finally
+						{
+							foreach (var field in fields) field.Dispose();
+							foreach (var subtype in subtypes) subtype.Dispose();
+						}
+					}
+					catch (Exception exception)
+					{
+						LogService.LogException($"Could not validate target '{label}'.", exception);
+						skipped.Add($"Could not inspect the schema of '{label}'. See the Template Editor log.");
+					}
+				}
+
+				foreach (GroupTemplate group in groups.Where(group => group?.SimpleTemplates != null))
+				{
+					foreach (var part in group.SimpleTemplates)
+					{
+						if (part != null && groupParts.TryGetValue(part, out var template) && schemas.TryGetValue(template, out var schema))
+						{
+							string error = ValidateGeometry(group, part, schema.Shape);
+							if (error != null)
+								mapIssues.Add(error);
+						}
+					}
+				}
+
+				if (associations.Count > 0 && (ruleCatalog == null || !ruleCatalog.IsAvailable || !ruleCatalog.HasRules))
+					skipped.Add("Association rule compatibility. Load a rule catalog for this network.");
+				else
+				{
+					int uncheckedAssociations = 0;
+					foreach (var (group, association, from, to) in associations)
+					{
+						if (!schemas.TryGetValue(from, out var source) || source.RuleInfo == null ||
+							!schemas.TryGetValue(to, out var target) || target.RuleInfo == null)
+						{
+							uncheckedAssociations++;
+							continue;
+						}
+						if (!ruleCatalog.Allows(GetAssociationType(association.Type).Value, source.RuleInfo, target.RuleInfo))
+							catalogNotes.Add($"Group '{group.Name}', {association.Type} {association.FromFeatureId} → {association.ToFeatureId}: " +
+								$"no matching rule in the loaded catalog.\nFrom: {DescribeRuleEndpoint(source.RuleInfo)}\nTo: {DescribeRuleEndpoint(target.RuleInfo)}");
+					}
+					if (uncheckedAssociations > 0)
+						skipped.Add($"{uncheckedAssociations} association rule checks lacked resolved asset types or targets.");
+				}
+			});
+
+			if (mapChanged || !ReferenceEquals(view, MapView.Active))
+			{
+				mapIssues.Clear();
+				runtimeValues.Clear();
+				catalogNotes.Clear();
+				skipped.Clear();
+				skipped.Add("Map compatibility. The active map view changed during validation. Run validation again.");
+			}
+		}
+		var runtimeNotes = runtimeValues.GroupBy(item => item.Field, StringComparer.OrdinalIgnoreCase)
+			.OrderBy(group => group.Key, StringComparer.OrdinalIgnoreCase)
+			.Select(group =>
+			{
+				int definitionsWithoutDefaults = group.Sum(item => item.Count);
+				int targetCount = group.Count();
+				string definitionsLabel = definitionsWithoutDefaults == 1 ? "definition" : "definitions";
+				string targetsLabel = targetCount == 1 ? "target" : "targets";
+				return $"{group.Key}: no template or subtype default in {definitionsWithoutDefaults} {definitionsLabel} " +
+					$"across {targetCount} {targetsLabel}.\n{string.Join("\n", group.Select(item => $"{item.Target} ({item.Count})"))}";
+			})
+			.ToList();
+		if (runtimeNotes.Count > 0)
+			runtimeNotes.Insert(0, "Validation checks stored defaults. Placement overrides or attribute rules can supply these values.");
+		if (catalogNotes.Count > 0)
+			catalogNotes.Insert(0, "These matches use configured asset types and the saved catalog. The active network decides whether the association can be created. If needed, regenerate the catalog from the active map.");
+		return new ConfigurationValidationReport(errors, mapIssues, runtimeNotes, catalogNotes, skipped);
+	}
+
+	private static string DescribeRuleEndpoint(FeatureLayerInfo endpoint) =>
+		$"{endpoint.TableName} / {endpoint.AssetGroup} / {endpoint.AssetType}";
+
+	private static string DescribeTemplates(IEnumerable<SimpleTemplate> templates)
+	{
+		string[] names = templates.Select(template => template.Name ?? "(unnamed)").Distinct().ToArray();
+		return names.Length <= 4 ? string.Join(", ", names) :
+			$"{string.Join(", ", names.Take(4))}, and {names.Length - 4} more";
+	}
+
+	internal static async Task<string> CheckPlacementTargetsAsync(DisplayTemplate template)
+	{
+		MapView view = MapView.Active;
+		if (view == null)
+			return "Open a map before placing a template.";
+
+		var templates = GetPlacementTargetTemplates(template).ToList();
+		if (templates.Count == 0)
+			return "No placement targets could be resolved for this template.";
+
+		string message = await QueuedTask.Run(() =>
+		{
+			if (!ReferenceEquals(view, MapView.Active))
+				return "The active map changed. Select the template again.";
+
+			var blocked = new List<string>();
+			foreach (SimpleTemplate part in templates)
+			{
+				var member = GetMapMemberForTemplate(part);
+				if (member == null)
+					blocked.Add($"Missing target: {part.GroupLayer} / {part.SubtypeLayer}".TrimEnd(' ', '/'));
+				else if ((member is FeatureLayer layer && !layer.IsEditable) ||
+					(member is StandaloneTable table && !table.CanEditData()))
+					blocked.Add($"Target is read-only: {member.Name}");
+				else if (AddinConfiguration.Settings?.PreventDefaultVersionPlacement == true && IsDefaultVersionConnection(member))
+					blocked.Add($"Switch to a named version: {member.Name}");
+			}
+			return blocked.Count == 0 ? null : string.Join("\n", blocked.Distinct(StringComparer.OrdinalIgnoreCase));
+		});
+		return ReferenceEquals(view, MapView.Active) ? message : "The active map changed. Select the template again.";
+	}
+
+	internal static Dictionary<SimpleTemplateReference, SimpleTemplate> ValidateTemplateStructure(IReadOnlyList<SimpleTemplate> simpleTemplates, IReadOnlyList<GroupTemplate> groupTemplates, List<string> errors)
 	{
 		foreach (SimpleTemplate template in simpleTemplates)
 		{
@@ -2386,225 +2473,89 @@ internal static class CommonFunctions
 		{
 			errors.Add("Template configuration contains duplicate group template name '" + duplicate2.Key + "'.");
 		}
+
+		var groupParts = TemplateCache.ResolveGroupParts(simpleTemplates, groupTemplates);
+		foreach (GroupTemplate group in groupTemplates.Where(group => group?.SimpleTemplates != null))
+		{
+			var unresolved = group.SimpleTemplates
+				.Where(reference => !string.IsNullOrWhiteSpace(reference?.Name) && !groupParts.ContainsKey(reference))
+				.Select(reference => $"'{reference.Name}' (part {reference.FeatureId})")
+				.ToList();
+			if (unresolved.Count > 0)
+				errors.Add($"Group template '{group.Name}' has unresolved simple template references: {string.Join(", ", unresolved)}.");
+		}
+		return groupParts;
 	}
 
-	private static string ValidateLayerOrTableName(SimpleTemplate template)
+	private static FeatureLayerInfo ValidateTemplateValues(SimpleTemplate template, List<Field> fields, List<Subtype> subtypes,
+		string subtypeField, List<(string Message, SimpleTemplate Template)> findings, List<string> fieldsWithoutDefaults)
 	{
-		string result = null;
-		if (template == null)
+		var values = new Dictionary<string, object>(template.DefaultFieldValues ?? new(), StringComparer.OrdinalIgnoreCase);
+		Subtype subtype = null;
+		if (!string.IsNullOrWhiteSpace(subtypeField))
 		{
-			return "Template configuration contains a null simple template.";
+			values.TryGetValue(subtypeField, out object value);
+			string name = Convert.ToString(GetObjectValue(value), CultureInfo.InvariantCulture);
+			subtype = subtypes.FirstOrDefault(candidate => candidate.GetName() == name);
+			if (subtype == null)
+				findings.Add(($"{subtypeField}: expected a configured subtype name, found '{name}'.", template));
 		}
-		if (string.IsNullOrWhiteSpace(template.GroupLayer))
+
+		foreach (var pair in values)
 		{
-			return "Template '" + template.Name + "' is missing GroupLayer.";
-		}
-		if (AddinConfiguration.GroupFeatureLayerNames.Contains(template.GroupLayer.ToUpper()))
-		{
-			FeatureLayer featureLayerByName = MapMemberLookupService.GetFeatureLayerByName(template.SubtypeLayer, template.GroupLayer);
-			if (featureLayerByName == null)
+			Field field = fields.FirstOrDefault(candidate => string.Equals(candidate.Name, pair.Key, StringComparison.OrdinalIgnoreCase));
+			if (field == null)
 			{
-				result = $"Group layer/subtype layer {template.GroupLayer}/{template.SubtypeLayer} does not exist in the map ({template.Name}).";
+				findings.Add(($"Field '{pair.Key}' is absent.", template));
+				continue;
+			}
+			if (string.Equals(pair.Key, subtypeField, StringComparison.OrdinalIgnoreCase))
+				continue;
+
+			try
+			{
+				object raw = ReadConfiguredFieldValue(pair.Value);
+				var domain = field.GetDomain(subtype) ?? (subtype == null ? null : field.GetDomain(null));
+				object converted = ConvertDatabaseFieldValue(field, subtype, domain, raw);
+				if (converted == null && !field.IsNullable && field.IsEditable)
+					findings.Add(($"{field.Name}: configured value resolves to null for a required field.", template));
+				else if (raw != null && converted == null && domain is CodedValueDomain)
+					findings.Add(($"{field.Name}: '{raw}' is not a valid coded value.", template));
+				else if (converted != null && domain is RangeDomain range &&
+					IsOutsideRange(converted, range.GetMinValue(), range.GetMaxValue()))
+					findings.Add(($"{field.Name}: '{raw}' is outside its allowed range.", template));
+			}
+			catch (Exception exception) when (exception is FormatException or OverflowException or ArgumentException or InvalidCastException)
+			{
+				findings.Add(($"{field.Name}: '{pair.Value}' cannot be written as {field.FieldType}.", template));
 			}
 		}
-		else
+
+		if (subtype != null || string.IsNullOrWhiteSpace(subtypeField))
 		{
-			StandaloneTable tableByName = MapMemberLookupService.GetTableByName(template.SubtypeLayer, template.GroupLayer);
-			if (tableByName == null)
+			foreach (Field field in fields.Where(field => field.IsEditable && !field.IsNullable &&
+				field.FieldType is not (FieldType.OID or FieldType.Geometry or FieldType.GlobalID) &&
+				!values.ContainsKey(field.Name)))
 			{
-				result = $"Group table/subtype table {template.GroupLayer}/{template.SubtypeLayer} does not exist in the map ({template.Name}).";
+				if (field.GetDefaultValue(subtype) is null or DBNull)
+					fieldsWithoutDefaults.Add(field.Name);
 			}
 		}
-		return result;
+
+		return subtype != null && values.TryGetValue("ASSETTYPE", out object assetType) &&
+			GetObjectValue(assetType) is string assetTypeName && !string.IsNullOrWhiteSpace(assetTypeName)
+			? new FeatureLayerInfo { TableName = template.GroupLayer, AssetGroup = subtype.GetName(), AssetType = assetTypeName }
+			: null;
 	}
 
-	private static async Task<string> ValidateLayerOrTableFields(SimpleTemplate template)
+	private static bool IsOutsideRange(object value, object minimum, object maximum)
 	{
-		string error = null;
-		List<string> fieldNamesInDatabase = null;
-		string subtypeField = null;
-		bool isFeatureLayer = AddinConfiguration.GroupFeatureLayerNames.Contains(template.GroupLayer.ToUpper());
-		if (isFeatureLayer)
-		{
-			FeatureLayer layer = await MapMemberLookupService.GetFeatureLayerByNameAsync(template.SubtypeLayer, template.GroupLayer);
-			if (layer == null)
-			{
-				return $"Group layer/subtype layer {template.GroupLayer}/{template.SubtypeLayer} does not exist in the map ({template.Name}).";
-			}
-			await QueuedTask.Run((Action)delegate
-			{
-				fieldNamesInDatabase = (from n in ((TableDefinition)layer.GetFeatureClass().GetDefinition()).GetFields()
-										select n.Name.ToUpper()).ToList();
-				subtypeField = ((TableDefinition)layer.GetFeatureClass().GetDefinition()).GetSubtypeField()?.ToUpperInvariant();
-			}, TaskCreationOptions.None);
-		}
-		else
-		{
-			StandaloneTable table = await MapMemberLookupService.GetTableByNameAsync(template.SubtypeLayer, template.GroupLayer);
-			if (table == null)
-			{
-				return $"Group table/subtype table {template.GroupLayer}/{template.SubtypeLayer} does not exist in the map ({template.Name}).";
-			}
-			await QueuedTask.Run((Action)delegate
-			{
-				fieldNamesInDatabase = (from n in table.GetTable().GetDefinition().GetFields()
-										select n.Name.ToUpper()).ToList();
-				subtypeField = table.GetTable().GetDefinition().GetSubtypeField()?.ToUpperInvariant();
-			}, TaskCreationOptions.None);
-		}
-		Dictionary<string, object> defaultFieldValues = template.DefaultFieldValues ?? new Dictionary<string, object>();
-		List<string> defaultFieldNames = defaultFieldValues.Keys.Select((string n) => n.ToUpper()).ToList();
-		List<string> invalidFields = defaultFieldNames.Where((string n) => !fieldNamesInDatabase.Contains(n)).ToList();
-		if (invalidFields.Count > 0)
-		{
-			string layerType = (isFeatureLayer ? "LAYER" : "TABLE");
-			error = $"{layerType} {template.GroupLayer}/{template.SubtypeLayer}: field(s) {string.Join(", ", invalidFields)} are not valid ({template.Name}).";
-		}
-		if (!string.IsNullOrEmpty(subtypeField) && !defaultFieldNames.Contains(subtypeField))
-		{
-			string layerType2 = (isFeatureLayer ? "LAYER" : "TABLE");
-			string delimiter = ((error != null) ? "\n" : "");
-			error += $"{delimiter}{layerType2} {template.GroupLayer}/{template.SubtypeLayer}: missing subtype field {subtypeField} ({template.Name}).";
-		}
-		return error;
-	}
-
-	private static async Task<string> ValidateSubtypeAndDomains(SimpleTemplate template)
-	{
-		string error = null;
-		List<Subtype> subtypes = null;
-		string subtypeField = null;
-		List<Field> fields = null;
-		bool isFeatureLayer = AddinConfiguration.GroupFeatureLayerNames.Contains(template.GroupLayer.ToUpper());
-		if (isFeatureLayer)
-		{
-			FeatureLayer layer = MapMemberLookupService.GetFeatureLayerByName(template.SubtypeLayer, template.GroupLayer);
-			if (layer == null)
-			{
-				return $"Group layer/subtype layer {template.GroupLayer}/{template.SubtypeLayer} does not exist in the map ({template.Name}).";
-			}
-			await QueuedTask.Run((Action)delegate
-			{
-				FeatureClassDefinition definition = layer.GetFeatureClass().GetDefinition();
-				subtypes = ((TableDefinition)definition).GetSubtypes().ToList();
-				subtypeField = ((TableDefinition)definition).GetSubtypeField()?.ToUpperInvariant();
-				fields = ((TableDefinition)definition).GetFields().ToList();
-			}, TaskCreationOptions.None);
-		}
-		else
-		{
-			StandaloneTable table = MapMemberLookupService.GetTableByName(template.SubtypeLayer, template.GroupLayer);
-			if (table == null)
-			{
-				return $"Group table/subtype table {template.GroupLayer}/{template.SubtypeLayer} does not exist in the map ({template.Name}).";
-			}
-			await QueuedTask.Run((Action)delegate
-			{
-				TableDefinition definition = table.GetTable().GetDefinition();
-				subtypes = definition.GetSubtypes().ToList();
-				subtypeField = definition.GetSubtypeField()?.ToUpperInvariant();
-				fields = definition.GetFields().ToList();
-			}, TaskCreationOptions.None);
-		}
-		if (subtypes.Count > 0)
-		{
-			List<string> subtypeDescs = null;
-			await QueuedTask.Run((Action)delegate
-			{
-				subtypeDescs = subtypes.Select((Subtype n) => n.GetName()).ToList();
-			}, TaskCreationOptions.None);
-			Dictionary<string, object> defaultFieldValues = template.DefaultFieldValues ?? new Dictionary<string, object>();
-			if (string.IsNullOrWhiteSpace(subtypeField) || !defaultFieldValues.ContainsKey(subtypeField))
-			{
-				string layerType = (isFeatureLayer ? "LAYER" : "TABLE");
-				return $"{layerType} {template.GroupLayer}/{template.SubtypeLayer}: missing subtype field {subtypeField} ({template.Name}).";
-			}
-			string subtypeDesc = Convert.ToString(GetObjectValue(defaultFieldValues[subtypeField]), CultureInfo.InvariantCulture);
-			if (!subtypeDescs.Contains(subtypeDesc))
-			{
-				string layerType2 = (isFeatureLayer ? "LAYER" : "TABLE");
-				error = $"{layerType2} {template.GroupLayer}/{template.SubtypeLayer}: invalid {subtypeField} (subtype) value: {subtypeDesc}.";
-			}
-			else
-			{
-				List<string> fieldErrors = new List<string>();
-				string subtypeValue = Convert.ToString(GetObjectValue(defaultFieldValues[subtypeField]), CultureInfo.InvariantCulture);
-				Subtype subtype = null;
-				await QueuedTask.Run((Action)delegate
-				{
-					subtype = subtypes.FirstOrDefault((Subtype n) => n.GetName() == subtypeValue);
-				}, TaskCreationOptions.None);
-				List<string> defaultFields = defaultFieldValues.Keys.Where((string n) => n.ToUpper() != subtypeField).ToList();
-				foreach (string fieldName in defaultFields)
-				{
-					Field field = fields.FirstOrDefault((Field n) => string.Equals(n.Name, fieldName, StringComparison.OrdinalIgnoreCase));
-					if (field == null)
-					{
-						fieldErrors.Add(fieldName.ToUpper() + ": field not found");
-						continue;
-					}
-					Domain domain = null;
-					await QueuedTask.Run((Action)delegate
-					{
-						domain = field.GetDomain(subtype);
-					}, TaskCreationOptions.None);
-					if (domain != null)
-					{
-						await CheckValueAgainstDomain(domain, template, fieldName, fieldErrors);
-						continue;
-					}
-					await QueuedTask.Run((Action)delegate
-					{
-						domain = field.GetDomain((Subtype)null);
-					}, TaskCreationOptions.None);
-					if (domain != null)
-					{
-						await CheckValueAgainstDomain(domain, template, fieldName, fieldErrors);
-					}
-					else
-					{
-						CheckValueAgainstFieldType(template, field, fieldErrors);
-					}
-				}
-				if (fieldErrors.Count > 0)
-				{
-					error = $"{template.GroupLayer}/{template.SubtypeLayer}: invalid field values ({string.Join(", ", fieldErrors)}) ({template.Name}).";
-				}
-			}
-		}
-		else
-		{
-			List<string> fieldErrors2 = new List<string>();
-			Dictionary<string, object> defaultFieldValues2 = template.DefaultFieldValues ?? new Dictionary<string, object>();
-			List<string> defaultFields2 = defaultFieldValues2.Keys.ToList();
-			foreach (string fieldName2 in defaultFields2)
-			{
-				Field field2 = fields.FirstOrDefault((Field n) => string.Equals(n.Name, fieldName2, StringComparison.OrdinalIgnoreCase));
-				if (field2 == null)
-				{
-					fieldErrors2.Add(fieldName2.ToUpper() + ": field not found");
-					continue;
-				}
-				Domain domain2 = null;
-				await QueuedTask.Run((Action)delegate
-				{
-					domain2 = field2.GetDomain((Subtype)null);
-				}, TaskCreationOptions.None);
-				if (domain2 != null)
-				{
-					await CheckValueAgainstDomain(domain2, template, fieldName2, fieldErrors2);
-				}
-				else
-				{
-					CheckValueAgainstFieldType(template, field2, fieldErrors2);
-				}
-			}
-			if (fieldErrors2.Count > 0)
-			{
-				error = $"{template.GroupLayer}/{template.SubtypeLayer}: invalid field values ({string.Join(", ", fieldErrors2)}) ({template.Name}).";
-			}
-		}
-		return error;
+		if (value is DateTime or DateOnly or TimeOnly or DateTimeOffset)
+			return value is IComparable comparable && minimum?.GetType() == value.GetType() && maximum?.GetType() == value.GetType()
+				&& (comparable.CompareTo(minimum) < 0 || comparable.CompareTo(maximum) > 0);
+		double number = Convert.ToDouble(value, CultureInfo.InvariantCulture);
+		return number < Convert.ToDouble(minimum, CultureInfo.InvariantCulture) ||
+			number > Convert.ToDouble(maximum, CultureInfo.InvariantCulture);
 	}
 
 	private static object ResolveCodedDomainDescription(CodedValueDomain domain, string description)
@@ -2652,70 +2603,11 @@ internal static class CommonFunctions
 				NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out value);
 	}
 
-	private static async Task CheckValueAgainstDomain(Domain domain, SimpleTemplate template, string fieldName, List<string> fieldErrors)
-	{
-		if (domain is CodedValueDomain codedDomain)
-		{
-			string fieldValue = GetObjectValue(template.DefaultFieldValues[fieldName])?.ToString();
-			bool valid = await QueuedTask.Run(() => ResolveCodedDomainDescription(codedDomain, fieldValue) != null);
-			if (!valid)
-			{
-				fieldErrors.Add(fieldName.ToUpper() + ": " + (fieldValue ?? "(null)"));
-			}
-			return;
-		}
-		RangeDomain rangeDomain = (RangeDomain)domain;
-		double minValue = 0.0;
-		double maxValue = 0.0;
-		await QueuedTask.Run((Action)delegate
-		{
-			minValue = Convert.ToDouble(rangeDomain.GetMinValue());
-			maxValue = Convert.ToDouble(rangeDomain.GetMaxValue());
-		}, TaskCreationOptions.None);
-		double fieldValue2 = Convert.ToDouble(GetObjectValue(template.DefaultFieldValues[fieldName]));
-		if (fieldValue2 < minValue || fieldValue2 > maxValue)
-		{
-			fieldErrors.Add($"{fieldName.ToUpper()}: {fieldValue2}");
-		}
-	}
-
-	private static void CheckValueAgainstFieldType(SimpleTemplate template, Field field, List<string> fieldErrors)
-	{
-		string text = GetObjectValue(template.DefaultFieldValues[field.Name])?.ToString();
-		bool flag = true;
-		if ((int)field.FieldType == 13 || (int)field.FieldType == 1 || (int)field.FieldType == 0)
-		{
-			flag = int.TryParse(text, out var _);
-		}
-		else if ((int)field.FieldType == 2 || (int)field.FieldType == 3)
-		{
-			flag = double.TryParse(text, out var _);
-		}
-		if (!flag)
-		{
-			fieldErrors.Add(field.Name.ToUpper() + ": " + text);
-		}
-	}
-
-	private static async Task<string> ValidateGeometry(GroupTemplate groupTemplate, SimpleTemplateReference templateRef, SimpleTemplate template)
+	private static string ValidateGeometry(GroupTemplate groupTemplate, SimpleTemplateReference templateRef, GeometryType geometryType)
 	{
 		string error = null;
-		if (template == null)
+		if ((int)geometryType != 0)
 		{
-			return $"Group template {groupTemplate?.Name} references missing simple template {templateRef?.Name}.";
-		}
-		if (AddinConfiguration.GroupFeatureLayerNames.Contains(template.GroupLayer.ToUpper()))
-		{
-			FeatureLayer layer = MapMemberLookupService.GetFeatureLayerByName(template.SubtypeLayer, template.GroupLayer);
-			if (layer == null)
-			{
-				return $"Group layer/subtype layer {template.GroupLayer}/{template.SubtypeLayer} does not exist in the map ({template.Name}).";
-			}
-			GeometryType geometryType = (GeometryType)0;
-			await QueuedTask.Run((Action)delegate
-			{
-				geometryType = GetFeatureLayerShapeType(layer);
-			}, TaskCreationOptions.None);
 			if (templateRef.SketchType != null)
 			{
 				string sketchType = templateRef.SketchType.ToUpper();

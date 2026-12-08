@@ -28,15 +28,7 @@ internal class EditorDockpane_ShowButton : Button
 
 			if (AddinConfiguration.ValidateConfig)
 			{
-				LogService.Write("Validating template config.");
-				string message = await CommonFunctions.ValidateConfiguration();
-				if (!string.IsNullOrWhiteSpace(message))
-				{
-					LogService.Write("Template config validation reported issues.");
-					DialogService.Show(
-						"The editor is open. Review these configuration issues before using the affected templates.\n\n" + message,
-						"Template Configuration Validation");
-				}
+				await EditorDockpaneViewModel.RunConfigurationValidationAsync(showReport: false);
 			}
 		}
 		catch (Exception ex)

@@ -543,7 +543,11 @@ public class EditorDockpaneView : UserControl
 		overrides.Click += (_, _) => TemplateSettingsButton.OpenSettings(showAttributeOverrides: true);
 		var settingsItem = new MenuItem { Header = "Template _Settings…", Icon = CreateMenuIcon("OptionsGeneralSettings16") };
 		settingsItem.Click += (_, _) => TemplateSettingsButton.OpenSettings();
+		var validate = new MenuItem { Header = "_Validate Configuration…", Icon = CreateMenuIcon("TaskValidate16") };
+		validate.Click += (_, _) => TaskObservationService.Forget(
+			EditorDockpaneViewModel.RunConfigurationValidationAsync(showReport: true), "Configuration validation failed.");
 		menu.Items.Add(reload);
+		menu.Items.Add(validate);
 		menu.Items.Add(new Separator());
 		menu.Items.Add(compact);
 		menu.Items.Add(new Separator());
@@ -1077,7 +1081,8 @@ public class EditorDockpaneView : UserControl
 			type.SetValue(UIElement.OpacityProperty, 0.78);
 			frameworkElementFactory3.AppendChild(type);
 			FrameworkElementFactory description = CreateHighlightedTextFactory("Description");
-			description.SetValue(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis);
+			description.SetValue(TextBlock.FontSizeProperty, 10.0);
+			description.SetValue(TextBlock.TextWrappingProperty, TextWrapping.Wrap);
 			description.SetValue(UIElement.OpacityProperty, 0.68);
 			frameworkElementFactory3.AppendChild(description);
 		}

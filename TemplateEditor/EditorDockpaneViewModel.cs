@@ -379,6 +379,16 @@ internal class EditorDockpaneViewModel : DockPane
 			{
 				return;
 			}
+			string blocked = await CommonFunctions.CheckPlacementTargetsAsync(selectedTemplate);
+			if (IsStaleActivation(activationVersion))
+				return;
+			if (blocked != null)
+			{
+				ToolReactivationService.ActivateSelectTool();
+				SetPlacementStatus("Placement unavailable. " + blocked.Replace('\n', ' '));
+				DialogService.ShowToast(blocked, "Template placement", FeedbackSeverity.Warning);
+				return;
+			}
 			GeometryType templateGeometryType = await CommonFunctions.GetTemplateGeometryTypeAsync(selectedTemplate);
 			if (!IsStaleActivation(activationVersion))
 			{
@@ -994,6 +1004,27 @@ internal class EditorDockpaneViewModel : DockPane
 			viewModel.NotifyPropertyChanged<string>((Expression<Func<string>>)(() => viewModel.PlacementOptionsStatus));
 			viewModel.NotifyFooterStatus();
 			viewModel.SetPlacementStatusCore((viewModel._selectedTemplate == null) ? ReadyPlacementStatus : ("Placed: " + viewModel.GetPlacementStatusTemplateText(viewModel._selectedTemplate) + ". Click the highlighted template or press Enter to place again."));
+		}
+	}
+
+	internal static async Task RunConfigurationValidationAsync(bool showReport)
+	{
+		try
+		{
+			var report = await CommonFunctions.ValidateConfigurationAsync();
+			if (showReport)
+				DialogService.ShowConfigurationValidationReport(report);
+			else if (AddinConfiguration.SelectedTemplate == null)
+				SetPlacementStatus(report.Summary + (report.HasDetails
+					? " Open Validate Configuration for details." : ""));
+		}
+		catch (Exception exception)
+		{
+			LogService.LogException("Configuration validation could not complete.", exception);
+			if (showReport)
+				DialogService.Show("Configuration validation could not complete. " + exception.Message, "Template Configuration Validation");
+			else if (AddinConfiguration.SelectedTemplate == null)
+				SetPlacementStatus("Configuration validation could not complete. Open Validate Configuration for details.");
 		}
 	}
 

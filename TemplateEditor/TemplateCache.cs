@@ -21,25 +21,32 @@ internal static class TemplateCache
 		{
 			_simpleTemplatesByName = config?.SimpleTemplates?.Where(t => t != null && !string.IsNullOrWhiteSpace(t.Name)).GroupBy(t => t.Name, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase) ?? new Dictionary<string, SimpleTemplate>(StringComparer.OrdinalIgnoreCase);
 			_groupTemplatesByName = config?.GroupTemplates?.Where(t => t != null && !string.IsNullOrWhiteSpace(t.Name)).GroupBy(t => t.Name, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase) ?? new Dictionary<string, GroupTemplate>(StringComparer.OrdinalIgnoreCase);
-			_groupParts = new Dictionary<SimpleTemplateReference, SimpleTemplate>();
-			// Repeated part names pair with definitions by occurrence in JSON order.
-			var definitionsByName = (config?.SimpleTemplates ?? new List<SimpleTemplate>())
-				.Where(template => template != null && !string.IsNullOrWhiteSpace(template.Name))
-				.GroupBy(template => template.Name, StringComparer.OrdinalIgnoreCase)
-				.ToDictionary(group => group.Key, group => new Queue<SimpleTemplate>(group), StringComparer.OrdinalIgnoreCase);
-			var reusableNames = new HashSet<string>(definitionsByName.Where(pair => pair.Value.Count == 1).Select(pair => pair.Key), StringComparer.OrdinalIgnoreCase);
-			foreach (GroupTemplate group in config?.GroupTemplates ?? new List<GroupTemplate>())
-			{
-				foreach (SimpleTemplateReference reference in group?.SimpleTemplates ?? new List<SimpleTemplateReference>())
-				{
-					if (reference != null && definitionsByName.TryGetValue(reference.Name ?? string.Empty, out Queue<SimpleTemplate> definitions) && definitions.Count > 0)
-					{
-						_groupParts[reference] = reusableNames.Contains(reference.Name) ? definitions.Peek() : definitions.Dequeue();
-					}
-				}
-			}
+			_groupParts = ResolveGroupParts(config?.SimpleTemplates, config?.GroupTemplates);
 			_isInitialized = true;
 		}
+	}
+
+	internal static Dictionary<SimpleTemplateReference, SimpleTemplate> ResolveGroupParts(
+		IEnumerable<SimpleTemplate> simpleTemplates, IEnumerable<GroupTemplate> groupTemplates)
+	{
+		var groupParts = new Dictionary<SimpleTemplateReference, SimpleTemplate>();
+		// Repeated part names pair with definitions by occurrence in JSON order.
+		var definitionsByName = (simpleTemplates ?? new List<SimpleTemplate>())
+			.Where(template => template != null && !string.IsNullOrWhiteSpace(template.Name))
+			.GroupBy(template => template.Name, StringComparer.OrdinalIgnoreCase)
+			.ToDictionary(group => group.Key, group => new Queue<SimpleTemplate>(group), StringComparer.OrdinalIgnoreCase);
+		var reusableNames = new HashSet<string>(definitionsByName.Where(pair => pair.Value.Count == 1).Select(pair => pair.Key), StringComparer.OrdinalIgnoreCase);
+		foreach (GroupTemplate group in groupTemplates ?? new List<GroupTemplate>())
+		{
+			foreach (SimpleTemplateReference reference in group?.SimpleTemplates ?? new List<SimpleTemplateReference>())
+			{
+				if (reference != null && definitionsByName.TryGetValue(reference.Name ?? string.Empty, out Queue<SimpleTemplate> definitions) && definitions.Count > 0)
+				{
+					groupParts[reference] = reusableNames.Contains(reference.Name) ? definitions.Peek() : definitions.Dequeue();
+				}
+			}
+		}
+		return groupParts;
 	}
 
 	public static SimpleTemplate GetSimpleTemplate(string name)
