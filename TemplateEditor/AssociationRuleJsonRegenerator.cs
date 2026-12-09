@@ -86,7 +86,7 @@ internal static class AssociationRuleJsonRegenerator
 		}
 	}
 
-	private static UtilityNetwork TryGetUtilityNetwork(Layer layer)
+	internal static UtilityNetwork TryGetUtilityNetwork(Layer layer)
 	{
 		if (layer is UtilityNetworkLayer utilityNetworkLayer)
 		{

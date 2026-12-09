@@ -51,13 +51,22 @@ internal sealed class EnhancementConfirmationDialog : ArcGIS.Desktop.Framework.C
 			Margin = new Thickness(DialogAppearance.PlacementInset),
 			Background = WindowBackgroundBrush
 		};
-		stackPanel.Children.Add(new TextBlock
+		var details = new ScrollViewer
 		{
-			Text = _message,
-			TextWrapping = TextWrapping.Wrap,
-			Foreground = PrimaryTextBrush,
-			MaxWidth = 320.0
-		});
+			MaxHeight = 260,
+			VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+			HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+			Focusable = false,
+			Content = new TextBlock
+			{
+				Text = _message,
+				TextWrapping = TextWrapping.Wrap,
+				Foreground = PrimaryTextBrush
+			}
+		};
+		System.Windows.Automation.AutomationProperties.SetName(details, "Prompt details");
+		details.ScrollChanged += (_, _) => details.Focusable = details.ScrollableHeight > 0;
+		stackPanel.Children.Add(details);
 		stackPanel.Children.Add(DialogAppearance.CreatePlacementActions(_cancelLabel, (_, _) => Close(), _confirmLabel, (_, _) =>
 		{
 			Accepted = true;

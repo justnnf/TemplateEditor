@@ -162,7 +162,7 @@ internal static class CommonFunctions
 			{
 				return configuredChildSketchType;
 			}
-			if (HasConfiguredPlacementGeometry(childTemplateRef))
+			if (childTemplateRef.Polygon != null)
 			{
 				return (GeometryType)513;
 			}
@@ -1189,6 +1189,7 @@ internal static class CommonFunctions
 
 	private static async Task CreateTableRowWithAutoAssociationAsync(SimpleTemplate template, Geometry sketchGeometry, EditOperation operation, PlacementOptions options, string parentTemplateName = null, int featureId = 0, Action<AssociationType> onAssociationQueued = null, Action onRowQueued = null)
 	{
+		operation.SelectNewFeatures = false;
 		if (!options.IncludeConfiguredAssociations)
 		{
 			if (!ConfirmCreateNonSpatialWithoutAssociations(template))
@@ -1224,15 +1225,23 @@ internal static class CommonFunctions
 			onRowQueued?.Invoke();
 			return;
 		}
-		string associationSummary = ((candidatesWithRules.Count == 1) ? (candidatesWithRules[0].Candidate.Label + ":\n" + BuildTableAssociationSummary(candidatesWithRules[0].Rules)) : string.Join("\n", candidatesWithRules.Select((((FeatureLayer Layer, long ObjectID, string Label, string OwningGroup) Candidate, List<(AssociationObject Rule, bool IsReversed)> Rules) pair) => pair.Candidate.Label + ":\n" + BuildTableAssociationSummary(pair.Rules))));
-		MessageBoxResult result = DialogService.Show(associationSummary, "Create Associations", new DialogButtonChoice("Create Associations", MessageBoxResult.Yes, isPrimary: true), new DialogButtonChoice("Skip Associations", MessageBoxResult.No, isPrimary: false, isCancel: true));
-		if (result != MessageBoxResult.Yes && !ConfirmCreateNonSpatialWithoutAssociations(template))
+		var view = MapView.Active;
+		string associationSummary = await QueuedTask.Run(() => string.Join("\n", candidatesWithRules.Select(pair =>
+			pair.Candidate.Label + ":\n" + BuildTableAssociationSummary(pair.Candidate.Layer, pair.Candidate.ObjectID, pair.Rules, view))));
+		if (!ReferenceEquals(view, MapView.Active))
+			throw new OperationCanceledException();
+
+		bool? createAssociations = PlacementMapPrompt.UseMap && view != null
+			? await PlacementMapPrompt.ChooseActionAsync(view, "Create Associations", associationSummary, "Create Associations", "Skip Associations")
+			: await PlacementEnhancementService.ShowConfirmationAsync(associationSummary, "Create Associations", "Create Associations", "Skip Associations");
+		if (createAssociations == null || !ReferenceEquals(view, MapView.Active) ||
+			(createAssociations == false && !ConfirmCreateNonSpatialWithoutAssociations(template)))
 		{
 			throw new OperationCanceledException();
 		}
 		RowToken rowToken = await CreateFeatureOrRowFromSimpleTemplate(template, sketchGeometry, operation, options.IncludeDefaultAttributes, 0.0, parentTemplateName, featureId);
 		onRowQueued?.Invoke();
-		if (result != MessageBoxResult.Yes)
+		if (createAssociations == false)
 		{
 			return;
 		}
@@ -1329,7 +1338,7 @@ internal static class CommonFunctions
 	{
 		RowHandle fromHandle = isReversed ? rowHandle : selectedHandle;
 		RowHandle toHandle = isReversed ? selectedHandle : rowHandle;
-		int terminalId = isReversed ? assoc.ToTerminal : assoc.FromTerminal;
+		int terminalId = GetSelectedTerminalId(assoc, isReversed);
 		return assoc.Type?.ToUpperInvariant() switch
 		{
 			"CONTAINMENT" => new AssociationDescription((AssociationType)2, fromHandle, toHandle, isReversed),
@@ -1341,21 +1350,64 @@ internal static class CommonFunctions
 		};
 	}
 
-	private static string BuildTableAssociationSummary(IEnumerable<(AssociationObject Rule, bool IsReversed)> rules)
+	private static string BuildTableAssociationSummary(FeatureLayer layer, long objectId, List<(AssociationObject Rule, bool IsReversed)> rules, MapView view)
 	{
+		var terminals = rules.Any(match => IsJunctionConnectivity(match.Rule) && GetSelectedTerminalId(match.Rule, match.IsReversed) > 0)
+			? GetAssociationTerminals(layer, objectId, view)
+			: Array.Empty<Terminal>();
 		IEnumerable<string> values = rules.Select(ruleMatch =>
 		{
+			int terminalId = GetSelectedTerminalId(ruleMatch.Rule, ruleMatch.IsReversed);
+			string terminalName = terminals.FirstOrDefault(terminal => terminal.ID == terminalId)?.Name;
 			return ruleMatch.Rule.Type?.ToUpperInvariant() switch
 			{
 				"CONTAINMENT" => "  • Containment",
 				"ATTACHMENT" => "  • Structural Attachment",
-				"JUNCTIONJUNCTIONCONNECTIVITY" => (ruleMatch.IsReversed ? ruleMatch.Rule.ToTerminal : ruleMatch.Rule.FromTerminal) > 0
-					? $"  • JJC (terminal {(ruleMatch.IsReversed ? ruleMatch.Rule.ToTerminal : ruleMatch.Rule.FromTerminal)})"
+				"JUNCTIONJUNCTIONCONNECTIVITY" => terminalId > 0
+					? $"  • JJC ({(string.IsNullOrWhiteSpace(terminalName) ? $"terminal {terminalId}" : terminalName)})"
 					: "  • JJC",
 				_ => "  • " + ruleMatch.Rule.Type,
 			};
 		});
 		return string.Join("\n", values);
+	}
+
+	private static bool IsJunctionConnectivity(AssociationObject rule) =>
+		string.Equals(rule.Type, "JUNCTIONJUNCTIONCONNECTIVITY", StringComparison.OrdinalIgnoreCase);
+
+	private static int GetSelectedTerminalId(AssociationObject rule, bool isReversed) =>
+		isReversed ? rule.ToTerminal : rule.FromTerminal;
+
+	private static IReadOnlyList<Terminal> GetAssociationTerminals(FeatureLayer layer, long objectId, MapView view)
+	{
+		try
+		{
+			using var cursor = layer.Search(new QueryFilter { ObjectIDs = new[] { objectId } });
+			if (!cursor.MoveNext())
+				return Array.Empty<Terminal>();
+
+			using var row = cursor.Current;
+			var networkLayers = view?.Map.GetLayersAsFlattenedList().OfType<UtilityNetworkLayer>() ?? Enumerable.Empty<UtilityNetworkLayer>();
+			foreach (var source in networkLayers.Prepend<Layer>(layer))
+			{
+				try
+				{
+					using var network = AssociationRuleJsonRegenerator.TryGetUtilityNetwork(source);
+					var terminals = network?.CreateElement(row)?.AssetType?.GetTerminalConfiguration()?.Terminals;
+					if (terminals?.Count > 0)
+						return terminals;
+				}
+				catch (Exception exception)
+				{
+					LogService.LogException($"Could not resolve terminals for {layer.Name} (OID {objectId}) through {source.Name}.", exception);
+				}
+			}
+		}
+		catch (Exception exception)
+		{
+			LogService.LogException($"Could not read {layer.Name} (OID {objectId}) for the association summary.", exception);
+		}
+		return Array.Empty<Terminal>();
 	}
 
 	private static async Task<List<(FeatureLayer Layer, long ObjectID, string Label, string OwningGroup)>> GetSelectedFeaturesForTableAssociationAsync()
@@ -1387,6 +1439,7 @@ internal static class CommonFunctions
 
 	private static async Task<Action> CreateSJOAttachmentsForPoles(SimpleTemplate template, Geometry sketchGeometry, EditOperation operation, PlacementOptions options, Action<AssociationType> onAssociationQueued = null, Action onRowQueued = null)
 	{
+		operation.SelectNewFeatures = false;
 		if (options.IncludeConfiguredAssociations)
 		{
 			var view = MapView.Active;
@@ -1399,9 +1452,7 @@ internal static class CommonFunctions
 				string message = $"{poles.Count} selected {(poles.Count == 1 ? "pole" : "poles")}.";
 				bool? attach = PlacementMapPrompt.UseMap && view != null
 					? await PlacementMapPrompt.ChooseActionAsync(view, title, message, attachLabel, standaloneLabel)
-					: DialogService.Show(message, title,
-						new DialogButtonChoice(attachLabel, MessageBoxResult.Yes, isPrimary: true),
-						new DialogButtonChoice(standaloneLabel, MessageBoxResult.No, isPrimary: false, isCancel: true)) == MessageBoxResult.Yes;
+					: await PlacementEnhancementService.ShowConfirmationAsync(message, title, attachLabel, standaloneLabel);
 				if (attach == null || !ReferenceEquals(view, MapView.Active))
 					throw new OperationCanceledException();
 
@@ -1418,7 +1469,6 @@ internal static class CommonFunctions
 						tokens.Add(token);
 					}
 
-					operation.SelectNewFeatures = false;
 					return () =>
 					{
 						foreach (var layer in poles.GroupBy(pole => pole.Layer))

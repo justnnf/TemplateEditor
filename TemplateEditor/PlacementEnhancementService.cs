@@ -1620,7 +1620,7 @@ internal static class PlacementEnhancementService
 		return await ((DispatcherObject)Application.Current).Dispatcher.InvokeAsync<MessageBoxResult>((Func<MessageBoxResult>)(() => DialogService.Show(message, title, buttons)));
 	}
 
-	private static async Task<bool> ShowConfirmationAsync(string message, string title, string confirmLabel = "Yes", string cancelLabel = "No")
+	internal static async Task<bool> ShowConfirmationAsync(string message, string title, string confirmLabel = "Yes", string cancelLabel = "No")
 	{
 		if (PlacementMapPrompt.UseMap && MapView.Active is MapView map)
 		{
