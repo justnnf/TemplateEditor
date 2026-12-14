@@ -18,7 +18,10 @@ internal sealed record WorkingRelease(string Id, long Number, string Label, stri
 	public string Current => IsCurrent ? "Current" : "";
 	public string Error { get; init; }
 }
-internal sealed record PublicationPlan(string DatabasePath, WorkingRelease Release, long? WorkingCommit, byte[] Before, byte[] Bytes, IReadOnlyList<TemplateValueChange> Changes, string ProductionPath);
+internal sealed record PublicationPlan(string DatabasePath, WorkingRelease Release, long? WorkingCommit, byte[] Before, byte[] Bytes, IReadOnlyList<TemplateValueChange> Changes, string ProductionPath)
+{
+	public PublicationSummary Summary { get; init; }
+}
 internal enum PublicationStep { Prepared, Staged, ProductionWritten }
 
 internal sealed partial class SqliteWorkingLibrary
@@ -56,6 +59,16 @@ internal sealed partial class SqliteWorkingLibrary
 		EnsurePublishingSchema(); using var connection = Open(); string active = Meta(connection, "production_release_id"); using var command = Command(connection, null, "SELECT " + ReleaseColumns + ",error FROM releases ORDER BY number DESC"); using var reader = command.ExecuteReader(); var result = new List<WorkingRelease>();
 		while (reader.Read()) { var release = ReadRelease(reader); result.Add(release with { IsCurrent = release.Id == active, Error = reader.IsDBNull(13) ? null : reader.GetString(13) }); } return result;
 	}
+    public TemplateConfigDocument ReadPublishedBaseline()
+    {
+        using var connection = Open(); using var transaction = connection.BeginTransaction(deferred: true);
+        var info = Info(connection, transaction);
+        string snapshot = Convert.ToInt32(Scalar(connection, transaction, "PRAGMA user_version")) >= 2
+            ? Release(connection, Meta(connection, "production_release_id", transaction), transaction).SnapshotId : info.ImportSnapshot;
+        return TemplateConfigDocument.FromWorking(ReadSnapshot(connection, snapshot, transaction), info.SourcePath,
+            new WorkingDocumentState { DatabasePath = DatabasePath, CommitId = info.CommitId, SnapshotId = snapshot, EntryIds = ReadIds(connection, snapshot, transaction) });
+    }
+
 	public PublicationPlan PreparePublication(string label, string notes, string rollbackReleaseId = null)
 	{
 		EnsurePublishingSchema(); label = label?.Trim();
@@ -81,7 +94,22 @@ internal sealed partial class SqliteWorkingLibrary
 		}
 		var changes = ReleaseChanges(oldSnapshot, oldIds, new WorkingSnapshot(bytes), ReadIds(connection, snapshot, transaction));
 		if (before != null && oldSnapshot == null) changes = new[] { new TemplateValueChange("Replace invalid JSON", "Production file", "Invalid legacy JSON; original bytes retained with this attempt", "Validated release " + target.Label) };
-		return new(DatabasePath, release, target == null ? info.CommitId : null, before, bytes, changes, info.SourcePath);
+		var retired = new HashSet<string>(); var restored = new HashSet<string>();
+        using (var command = Command(connection, transaction, "SELECT metadata_json,before_snapshot FROM retirements"))
+        using (var reader = command.ExecuteReader())
+        {
+            var records = new List<(TemplateRetirementRecord Record, string Snapshot)>();
+            while (reader.Read()) records.Add((System.Text.Json.JsonSerializer.Deserialize<TemplateRetirementRecord>(reader.GetString(0)), reader.GetString(1)));
+            reader.Close();
+            foreach (var record in records)
+            {
+                var identities = ReadIds(connection, record.Snapshot, transaction);
+                foreach (string id in record.Record.RemovedDefinitions.Select(index => identities["SimpleTemplates"][index]).Concat(record.Record.RemovedGroups.Select(index => identities["GroupTemplates"][index])))
+                    if (record.Record.RestoredAt.HasValue) restored.Add(id); else if (record.Record.State == "Retired") retired.Add(id);
+            }
+        }
+        return new(DatabasePath, release, target == null ? info.CommitId : null, before, bytes, changes, info.SourcePath)
+        { Summary = PublicationSummaries.Compare(oldSnapshot, oldIds, new WorkingSnapshot(bytes), ReadIds(connection, snapshot, transaction), retired, restored) };
 	}
 	private static IReadOnlyList<TemplateValueChange> ReleaseChanges(WorkingSnapshot before, Dictionary<string, List<string>> beforeIds, WorkingSnapshot after, Dictionary<string, List<string>> afterIds)
 	{

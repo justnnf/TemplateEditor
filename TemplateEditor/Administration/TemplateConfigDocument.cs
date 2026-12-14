@@ -173,7 +173,9 @@ internal sealed class TemplateConfigDocument
 		WorkingState?.Append(name, entries.Count);
 	}
 
-	public void SetStringProperty(string pointer, string property, string value)
+	public void SetStringProperty(string pointer, string property, string value) => SetJsonProperty(pointer, property, JsonSerializer.SerializeToElement(value));
+
+	public void SetJsonProperty(string pointer, string property, JsonElement value)
 	{
 		if (string.IsNullOrEmpty(pointer) || pointer[0] != '/') throw new ArgumentException("Use a JSON Pointer beginning with '/'.");
 		var reader = new Utf8JsonReader(Payload(_contents)); reader.Read();
@@ -182,7 +184,7 @@ internal sealed class TemplateConfigDocument
 		int opening = checked((int)reader.BytesConsumed) + BomLength(_contents), first = -1, insertion = opening, count = 0;
 		while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
 		{
-			if (reader.GetString() == property) { SetValue(pointer + "/" + property.Replace("~", "~0").Replace("/", "~1"), value); return; }
+			if (reader.GetString() == property) { string child = pointer + "/" + property.Replace("~", "~0").Replace("/", "~1"); if (value.ValueKind is JsonValueKind.Object or JsonValueKind.Array) SetJsonValue(child, value); else SetValue(child, value); return; }
 			if (first < 0) first = checked((int)reader.TokenStartIndex) + BomLength(_contents);
 			reader.Read(); reader.Skip(); insertion = checked((int)reader.BytesConsumed) + BomLength(_contents); count++;
 		}

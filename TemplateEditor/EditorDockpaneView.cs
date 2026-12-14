@@ -563,6 +563,9 @@ public class EditorDockpaneView : UserControl
 		menu.Items.Add(reload);
 		menu.Items.Add(validate);
 #if TEMPLATE_ADMINISTRATION
+		var health = new MenuItem { Header = "Library _Health...", Icon = CreateMenuIcon("TaskValidate16") };
+		health.Click += (_, _) => TaskObservationService.Forget(Administration.TemplateAdministrationService.OpenHealthAsync(), "Library health report failed.");
+		menu.Items.Add(health);
 		var createTemplate = new MenuItem { Header = "_Create Template from Selection…", Icon = CreateMenuIcon("EditingOrganizeTemplates16") };
 		createTemplate.Click += (_, _) => TaskObservationService.Forget(Administration.TemplateAdministrationService.CreateAsync(), "Template capture failed.");
 		menu.Items.Add(createTemplate);

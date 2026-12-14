@@ -149,7 +149,7 @@ internal static class TemplateAdministrationService
 				var plan = await details.PreparePublicationAsync(library, target?.Id);
 				var report = await CommonFunctions.ValidateConfigurationAsync(TemplateConfigDocument.FromUtf8(plan.Bytes).ReadConfig());
 				string findings = "Production: " + path + "\nRelease: " + plan.Release.Version + "\nSHA256: " + plan.Release.Hash + "\n" + (target == null ? "Working revision: " + plan.WorkingCommit : "Rollback source: " + target.Version + ". Working edits remain unchanged.") + "\n\n" + (report.Errors.Any() ? "Publishing is blocked until configuration errors are resolved.\n" : "Only the explicit publish action replaces production.\n") + report.CopyText;
-				if (new TemplateSaveReviewWindow(owner, plan.Changes, findings, !report.Errors.Any(), target == null ? "Publish release" : "Publish rollback", "Administration - Review production changes", requireAcknowledgement: true).ShowDialog() != true) return false;
+				if (new TemplateSaveReviewWindow(owner, plan.Changes, findings, !report.Errors.Any(), target == null ? "Publish release" : "Publish rollback", "Administration - Review production changes", requireAcknowledgement: true, publication: plan.Summary).ShowDialog() != true) return false;
 				CheckLibrary(path);
 				var published = await Task.Run(() => library.Publish(plan));
 				EditorDockpaneViewModel.ReloadConfig();
@@ -162,6 +162,44 @@ internal static class TemplateAdministrationService
 		catch (Exception exception) { LogService.LogException("Template release operation failed.", exception); DialogService.Show(exception.Message, "Template Releases"); }
 		finally { _isOpen = false; }
 	}
+
+    public static async Task OpenHealthAsync()
+    {
+        if (_isOpen) return;
+        bool reopen;
+        do
+        {
+            reopen = false; DisplayTemplate target = null; _isOpen = true;
+            try
+            {
+                string path = ConfiguredPath(), master = TemplateWorkingLibrary.SelectedPath;
+                var library = await Task.Run(() => TemplateWorkingLibrary.Open(path));
+                var current = await Task.Run(library.ReadDocument);
+                var baseline = await Task.Run(library.ReadPublishedBaseline);
+                var map = ArcGIS.Desktop.Mapping.MapView.Active;
+                var report = await CommonFunctions.ValidateConfigurationAsync(current.ReadConfig());
+                var previous = await CommonFunctions.ValidateConfigurationAsync(baseline.ReadConfig());
+                bool sameMap = ReferenceEquals(map, ArcGIS.Desktop.Mapping.MapView.Active);
+                var health = LibraryHealthReports.Compare(current, report.HealthFindings, sameMap ? baseline : null, sameMap ? previous.HealthFindings : null,
+                    "Working revision " + current.WorkingState.CommitId + " compared with the last recorded production release. Retired templates are excluded from the candidate. Map checks describe the active map. " + (sameMap ? "Use Coverage findings for checks that were skipped." : "The active map changed; findings are not classified as new or existing. Refresh to compare again."));
+                bool editable; try { PortableWorkingLibrary.AssertWritable(library.DatabasePath); editable = true; } catch { editable = false; }
+                var window = new LibraryHealthWindow(FrameworkApplication.Current.MainWindow, health, editable);
+                if (window.ShowDialog() == true)
+                {
+                    if (window.SelectedTarget != null)
+                    {
+                        CheckLibrary(path);
+                        if (!string.Equals(master, TemplateWorkingLibrary.SelectedPath, StringComparison.OrdinalIgnoreCase) || (await Task.Run(library.Info)).CommitId != current.WorkingState.CommitId)
+                            throw new IOException("The working library changed. Refresh Library health before opening a template.");
+                    }
+                    target = window.SelectedTarget; reopen = window.RefreshRequested || target != null;
+                }
+            }
+            catch (Exception exception) { LogService.LogException("Library health report failed.", exception); DialogService.Show(exception.Message, "Library Health"); }
+            finally { _isOpen = false; }
+            if (target != null) await EditAsync(target);
+        } while (reopen);
+    }
 
 	public static async Task VerifyWorkingLibraryAsync()
 	{
@@ -230,10 +268,37 @@ internal static class TemplateAdministrationService
 		if (_isOpen) return; _isOpen = true;
 		try
 		{
-			string path = ConfiguredPath(); var document = await Task.Run(() => TemplateWorkingLibrary.Load(path));
+			string path = ConfiguredPath(), master = TemplateWorkingLibrary.SelectedPath; var document = await Task.Run(() => TemplateWorkingLibrary.Load(path));
+            void CheckContext() { CheckLibrary(path); if (!string.Equals(master, TemplateWorkingLibrary.SelectedPath, StringComparison.OrdinalIgnoreCase)) throw new IOException("The selected working library changed. Reopen Manage Templates."); }
 			var window = new TemplateCategoryWindow(FrameworkApplication.Current.MainWindow, new TemplateCategoryViewModel(document), async (model, owner) =>
 			{
-				CheckLibrary(path);
+                CheckContext();
+                if (model.IsAttributeAction)
+                {
+                    if (!document.IsWorkingLibrary) throw new InvalidOperationException("Bulk defaults require a SQLite working library.");
+                    PortableWorkingLibrary.AssertWritable(document.WorkingDatabasePath);
+                    var bulk = model.Bulk ?? throw new ArgumentException("Load checked fields before reviewing default attributes.");
+                    var selectedDefaults = model.CheckedEntries.ToArray(); var requests = bulk.Requests(); string field = bulk.Field.Name;
+                    await LoadBulkSchemasAsync(bulk.Targets, bulk.MapContext);
+                    var defaultsPlan = await Task.Run(() => TemplateBulkAttributes.Prepare(document, selectedDefaults, bulk.Targets, field, requests));
+                    if (defaultsPlan.Updated == 0)
+                    {
+                        new TemplateSaveReviewWindow(owner, defaultsPlan.Changes, defaultsPlan.Explanation + "\nNo eligible defaults would change. Adjust the field, values or schema groups.", false, "Save working revision", "Administration - Review default attributes").ShowDialog();
+                        return false;
+                    }
+                    string acknowledge = defaultsPlan.HasSharedImpact || defaultsPlan.Skipped > 0 ? "I reviewed the skipped definitions and all affected groups, including groups I did not check. Production JSON will not change." : null;
+                    if (!await ReviewAsync(document, defaultsPlan.Proposed, owner, defaultsPlan.Explanation, "Save working revision", "Administration - Review default attributes", defaultsPlan.Changes, acknowledge)) return false;
+                    CheckContext();
+                    await LoadBulkSchemasAsync(bulk.Targets, bulk.MapContext);
+                    var rechecked = await Task.Run(() => TemplateBulkAttributes.Prepare(document, selectedDefaults, bulk.Targets, field, requests));
+                    if (!rechecked.Proposed.GetUtf8().AsSpan().SequenceEqual(defaultsPlan.Proposed.GetUtf8()))
+                        throw new IOException("A field schema or its eligibility changed during review. Reload checked fields and review again.");
+                    CheckContext(); PortableWorkingLibrary.AssertWritable(document.WorkingDatabasePath);
+                    await Task.Run(() => defaultsPlan.Proposed.Save("Bulk default attribute: " + field));
+                    EditorDockpaneViewModel.ReloadConfig();
+                    DialogService.ShowToast(TemplateWorkingLibrary.SavedMessage(defaultsPlan.Proposed, defaultsPlan.Updated + " default definitions updated."), "Template Administration", FeedbackSeverity.Success);
+                    return true;
+                }
 				var selected = model.CheckedEntries.ToArray(); string category = model.TargetCategory, status = model.TargetStatus; bool statusChange = model.IsStatusAction;
 				var plan = await Task.Run(() => statusChange ? TemplateLibraryMaintenance.AssignStatus(document, selected, status) : TemplateLibraryMaintenance.AssignCategory(document, selected, category));
 				if (!plan.Proposed.HasChanges) { DialogService.ShowToast("The checked entries already have the requested values.", "Template Administration", FeedbackSeverity.Success); return true; }
@@ -242,12 +307,32 @@ internal static class TemplateAdministrationService
 				EditorDockpaneViewModel.ReloadConfig();
 				DialogService.ShowToast(TemplateWorkingLibrary.SavedMessage(plan.Proposed, statusChange ? "Template statuses updated." : "Categories updated."), "Template Administration", FeedbackSeverity.Success);
 				return true;
-			});
+			}, async selected =>
+            {
+                CheckContext();
+                if (!document.IsWorkingLibrary) throw new InvalidOperationException("Bulk defaults require a SQLite working library.");
+                PortableWorkingLibrary.AssertWritable(document.WorkingDatabasePath);
+                var targets = await Task.Run(() => TemplateBulkAttributes.Resolve(document, selected));
+                var map = ArcGIS.Desktop.Mapping.MapView.Active ?? throw new InvalidOperationException("Open the intended map before loading default-attribute fields.");
+                string status = await LoadBulkSchemasAsync(targets, map);
+                return new TemplateBulkAttributeViewModel(targets, status, map);
+            });
 			window.ShowDialog();
 		}
 		catch (Exception exception) { LogService.LogException("Template maintenance failed.", exception); DialogService.Show(exception.Message, "Manage Templates"); }
 		finally { _isOpen = false; }
 	}
+
+    private static async Task<string> LoadBulkSchemasAsync(System.Collections.Generic.IReadOnlyList<BulkAttributeTarget> targets, object expectedMap)
+    {
+        var map = ArcGIS.Desktop.Mapping.MapView.Active;
+        if (map == null || !ReferenceEquals(map, expectedMap)) throw new IOException("The active map changed. Reload checked fields.");
+        // A failed refresh must not leave a stale schema available for saving.
+        foreach (var target in targets) target.Part.ApplyFieldSchemas(new System.Collections.Generic.Dictionary<string, TemplateFieldSchema>(StringComparer.OrdinalIgnoreCase));
+        string status = await TemplateAttributeSchemaService.LoadAsync(targets.Select(target => target.Part));
+        if (!ReferenceEquals(map, ArcGIS.Desktop.Mapping.MapView.Active)) throw new IOException("The active map changed. Reload checked fields.");
+        return status.Replace("Fields without map schema use their stored names and types.", "Definitions without map schema will be skipped for bulk changes.", StringComparison.Ordinal);
+    }
 
 	public static async Task RetireAsync(DisplayTemplate target)
 	{
@@ -297,14 +382,14 @@ internal static class TemplateAdministrationService
 		finally { _isOpen = false; }
 	}
 
-	private static async Task<bool> ReviewAsync(TemplateConfigDocument original, TemplateConfigDocument proposed, Window owner, string explanation, string action = "Save changes", string title = "Administration - Review template changes", System.Collections.Generic.IReadOnlyList<TemplateValueChange> changes = null)
+	private static async Task<bool> ReviewAsync(TemplateConfigDocument original, TemplateConfigDocument proposed, Window owner, string explanation, string action = "Save changes", string title = "Administration - Review template changes", System.Collections.Generic.IReadOnlyList<TemplateValueChange> changes = null, string acknowledgementText = null)
 	{
 		if (original.IsWorkingLibrary) PortableWorkingLibrary.AssertWritable(original.WorkingDatabasePath);
 		var baseline = await CommonFunctions.ValidateConfigurationAsync(original.ReadConfig());
 		var report = await CommonFunctions.ValidateConfigurationAsync(proposed.ReadConfig());
 		var newErrors = report.Errors.Except(baseline.Errors).ToArray();
 		string findings = (newErrors.Length > 0 ? "Save blocked: new configuration errors must be resolved.\n" + string.Join("\n", newErrors) + "\n\n" : original.IsWorkingLibrary ? "These changes create a SQLite working revision. Production JSON is unchanged.\n\n" : "The previous config will be archived before saving.\n\n") + explanation + "\n\n" + report.CopyText;
-		return new TemplateSaveReviewWindow(owner, changes ?? TemplateChangeReview.Compare(original, proposed), findings, newErrors.Length == 0, action, title).ShowDialog() == true;
+		return new TemplateSaveReviewWindow(owner, changes ?? TemplateChangeReview.Compare(original, proposed), findings, newErrors.Length == 0, action, title, acknowledgementText: acknowledgementText).ShowDialog() == true;
 	}
 
 	private static async Task OpenAsync(DisplayTemplate target)

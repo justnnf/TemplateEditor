@@ -2254,6 +2254,7 @@ internal static class CommonFunctions
 		IReadOnlyList<string> MapIssues, IReadOnlyList<string> RuntimeValues,
 		IReadOnlyList<string> CatalogNotes, IReadOnlyList<string> NotChecked)
 	{
+		internal IReadOnlyList<ConfigurationHealthFinding> HealthFindings { get; init; } = Array.Empty<ConfigurationHealthFinding>();
 		internal bool HasDetails => Errors.Count + MapIssues.Count + RuntimeValues.Count + CatalogNotes.Count + NotChecked.Count > 0;
 		internal string Summary => Errors.Count + MapIssues.Count == 0
 			? (HasDetails ? "No configuration errors or map compatibility issues found. See validation details for advisories." : "Configuration validation passed.")
@@ -2279,6 +2280,8 @@ internal static class CommonFunctions
 	{
 		TemplateConfig config = proposedConfig ?? GetLoadedTemplateConfigOrThrow();
 		MapView view = MapView.Active;
+		var health = new List<ConfigurationHealthFinding>(TemplateStructureHealth.Check(config));
+		void Health(string check, string message, SimpleTemplate simple = null, GroupTemplate group = null) => health.Add(new("Warning", check, message, simple != null ? "Simple" : group != null ? "Group" : "Library", simple != null ? config.SimpleTemplates.IndexOf(simple) : group != null ? config.GroupTemplates.IndexOf(group) : -1));
 		var errors = new List<string>();
 		var groups = config.GroupTemplates;
 		var definitions = config.SimpleTemplates;
@@ -2344,6 +2347,7 @@ internal static class CommonFunctions
 						if (member == null)
 						{
 							mapIssues.Add($"Target '{label}' is missing from the active map ({DescribeTemplates(target)}).");
+							foreach (var template in target) Health("Missing map target", "Target '" + label + "' is missing from the active map.", template);
 							skipped.Add($"Field and geometry checks for '{label}'.");
 							continue;
 						}
@@ -2362,6 +2366,7 @@ internal static class CommonFunctions
 								var info = ValidateTemplateValues(template, fields, subtypes, subtypeField, targetFindings, fieldsWithoutDefaults);
 								schemas[template] = (shape, info);
 							}
+							foreach (var finding in targetFindings) Health("Default value / field", finding.Message, finding.Template);
 							foreach (var finding in targetFindings.GroupBy(item => item.Message))
 								mapIssues.Add($"{label}: {finding.Key} ({DescribeTemplates(finding.Select(item => item.Template))}).");
 							foreach (var field in fieldsWithoutDefaults.GroupBy(name => name, StringComparer.OrdinalIgnoreCase))
@@ -2388,7 +2393,7 @@ internal static class CommonFunctions
 						{
 							string error = ValidateGeometry(group, part, schema.Shape);
 							if (error != null)
-								mapIssues.Add(error);
+								{ mapIssues.Add(error); Health("Geometry compatibility", error, group: group); }
 						}
 					}
 				}
@@ -2407,8 +2412,11 @@ internal static class CommonFunctions
 							continue;
 						}
 						if (!ruleCatalog.Allows(GetAssociationType(association.Type).Value, source.RuleInfo, target.RuleInfo))
+						{
+							Health("Association rule", association.Type + " " + association.FromFeatureId + " to " + association.ToFeatureId + ": no matching rule in the loaded catalog.", group: group);
 							catalogNotes.Add($"Group '{group.Name}', {association.Type} {association.FromFeatureId} to {association.ToFeatureId}: " +
 								$"no matching rule in the loaded catalog.\nFrom: {DescribeRuleEndpoint(source.RuleInfo)}\nTo: {DescribeRuleEndpoint(target.RuleInfo)}");
+						}
 					}
 					if (uncheckedAssociations > 0)
 						skipped.Add($"{uncheckedAssociations} association rule checks lacked resolved asset types or targets.");
@@ -2417,6 +2425,7 @@ internal static class CommonFunctions
 
 			if (mapChanged || !ReferenceEquals(view, MapView.Active))
 			{
+				health.RemoveAll(item => item.Severity != "Error");
 				mapIssues.Clear();
 				runtimeValues.Clear();
 				catalogNotes.Clear();
@@ -2440,7 +2449,9 @@ internal static class CommonFunctions
 			runtimeNotes.Insert(0, "Validation checks stored defaults. Placement overrides or attribute rules can supply these values.");
 		if (catalogNotes.Count > 0)
 			catalogNotes.Insert(0, "These matches use configured asset types and the saved catalog. The active network decides whether the association can be created. If needed, regenerate the catalog from the active map.");
-		return new ConfigurationValidationReport(errors, mapIssues, runtimeNotes, catalogNotes, skipped);
+		foreach (string note in runtimeNotes) health.Add(new("Information", "Placement values", note));
+		foreach (string note in skipped.Distinct()) health.Add(new("Not checked", "Coverage", note));
+		return new ConfigurationValidationReport(errors, mapIssues, runtimeNotes, catalogNotes, skipped) { HealthFindings = health };
 	}
 
 	private static string DescribeRuleEndpoint(FeatureLayerInfo endpoint) =>

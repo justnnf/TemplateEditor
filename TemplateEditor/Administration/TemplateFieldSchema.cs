@@ -44,6 +44,7 @@ internal sealed class TemplateFieldSchema
 		if (DataType is "SmallInteger" or "Integer" or "BigInteger" or "Single" or "Double")
 		{
 			if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double number) || !double.IsFinite(number)) return "Enter a finite number.";
+			if (DataType == "Single" && (number < -float.MaxValue || number > float.MaxValue)) return "The number exceeds the field's range.";
 			if (DataType is "SmallInteger" or "Integer" or "BigInteger")
 			{
 				if (!long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out long integer)) return "Enter a whole number.";

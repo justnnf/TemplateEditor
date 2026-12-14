@@ -54,10 +54,13 @@ internal sealed class TemplateCategoryViewModel : INotifyPropertyChanged
 	public string[] Kinds { get; } = new[] { "All", "Group", "Simple" };
 	public TemplateCategoryFilter CategoryFilter { get => _category; set { _category = value; FilterChanged(); Changed(nameof(CanSelectCategory)); } }
 	private string _action = "Category", _targetStatus, _statusFilter = "All statuses";
-	public string[] ChangeActions { get; } = new[] { "Category", "Template status" };
-	public string ChangeAction { get => _action; set { if (_action == value) return; _action = value; Changed(); Changed(nameof(IsStatusAction)); Changed(nameof(IsCategoryAction)); } }
+	public string[] ChangeActions { get; } = new[] { "Category", "Template status", "Default attributes" };
+	public string ChangeAction { get => _action; set { if (_action == value) return; _action = value; Changed(); Changed(nameof(IsStatusAction)); Changed(nameof(IsCategoryAction)); Changed(nameof(IsAttributeAction)); Changed(nameof(SelectionStatus)); } }
 	public bool IsStatusAction => ChangeAction == "Template status";
-	public bool IsCategoryAction => !IsStatusAction;
+	public bool IsCategoryAction => ChangeAction == "Category";
+	public bool IsAttributeAction => ChangeAction == "Default attributes";
+	private TemplateBulkAttributeViewModel _bulk;
+	public TemplateBulkAttributeViewModel Bulk { get => _bulk; set { _bulk = value; Changed(); } }
 	public string[] StatusChoices { get; } = new[] { "Active", "Obsolete" };
 	public string TargetStatus { get => _targetStatus; set { _targetStatus = value; Changed(); } }
 	public string[] StatusFilters { get; } = new[] { "All statuses", "Active", "Obsolete", "Unknown" };
@@ -88,7 +91,7 @@ internal sealed class TemplateCategoryViewModel : INotifyPropertyChanged
 		get
 		{
 			int count = Rows.Count(row => row.IsChecked), hidden = count - VisibleRows.Where(row => row.IsChecked).Select(row => row.Entry.Pointer).Distinct().Count();
-			return $"{count} checked entries ({hidden} not currently shown). Expand groups to select parts. Checking a group does not check its parts. Shared definitions affect every group using them.";
+			return $"{count} checked entries ({hidden} not currently shown). " + (IsAttributeAction ? "For default attributes, checked groups include their resolved parts. Shared definitions are edited once and affect every referencing group. Load checked fields after changing the selection." : "Expand groups to select parts. Checking a group does not check its parts. Shared definitions affect every group using them.");
 		}
 	}
 	public TemplateCategoryViewModel(TemplateConfigDocument document)
@@ -112,9 +115,9 @@ internal sealed class TemplateCategoryViewModel : INotifyPropertyChanged
 		_roots = Rows.Where(row => row.Kind == "Group" || !used.Contains(row.Entry.Index)).ToArray();
 		Categories = Rows.Select(row => row.Category.Trim()).Where(value => value.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(value => value, StringComparer.OrdinalIgnoreCase).ToArray();
 		CategoryFilters = new[] { new TemplateCategoryFilter("All categories", null), new TemplateCategoryFilter("Uncategorized (empty)", "") }.Concat(Categories.Select(value => new TemplateCategoryFilter(value, value))).ToArray(); _category = CategoryFilters[0];
-		foreach (var row in Rows) row.PropertyChanged += (_, args) => { if (!_selecting && args.PropertyName == nameof(TemplateCategoryRow.IsChecked)) Changed(nameof(SelectionStatus)); };
+		foreach (var row in Rows) row.PropertyChanged += (_, args) => { if (!_selecting && args.PropertyName == nameof(TemplateCategoryRow.IsChecked)) { Bulk = null; Changed(nameof(SelectionStatus)); } };
 	}
-	private void SetChecks(Action change) { _selecting = true; try { change(); } finally { _selecting = false; Changed(nameof(SelectionStatus)); } }
+	private void SetChecks(Action change) { _selecting = true; try { change(); } finally { _selecting = false; Bulk = null; Changed(nameof(SelectionStatus)); } }
 	public void SelectVisible() => SetChecks(() => { foreach (var row in VisibleRows.Where(row => row.MatchesFilter)) row.IsChecked = true; });
 	public void ClearSelection() => SetChecks(() => { foreach (var row in Rows) row.IsChecked = false; });
 	public void SelectWholeCategory()

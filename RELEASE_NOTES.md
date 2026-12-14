@@ -1,3 +1,35 @@
+# Template Editor and Template Administration 3.4.30
+
+Released December 14, 2026.
+
+- Add **Default attributes** to Manage Templates. Checked groups include resolved part definitions for this action; shared definitions are edited once.
+- Load aliases and subtype-specific map domains, choose an editable field, and set values by compatible schema group. Support adding defaults that were not previously stored. Keep subtype/system edits in the individual editor.
+- Review every default change, skipped target and affected group/part, including unchecked groups that use shared definitions. Require acknowledgement for shared impacts and skipped targets.
+- Preserve existing coded-value storage conventions, repeated-name resolution, unrelated JSON tokens, geometry and associations. Avoid no-op normalization and ambiguous coded-description assignments. Validate Single precision bounds as well as existing field/domain constraints.
+- Refresh schema before review and before save, discard stale selection inputs, reject changed review results, and require checkout for portable libraries. Save accepted changes as one working revision; production changes only through explicit Publish.
+
+Packages: [Editor 3.4.30](Release/Editor/TemplateEditor.ArcPro.3.5.v.3.4.30.esriAddinX) and [Administration 3.4.30](Release/Administration/TemplateAdministration.ArcPro.3.5.v.3.4.30.esriAddinX). Install one edition at a time.
+
+Validation passed 306 portable Administration tests and 2 Editor checks, including 21 new model/SQLite tests, plus 16 light/dark detached bulk-workflow scenarios and all 20 publishing/rollback scenarios, with WPF binding, value-input and compact-footer checks. The detached host substitutes ArcGIS map schema inspection; live ArcGIS Pro validation remains pending. Production files were not published by development checks.
+
+---
+
+# Template Editor and Template Administration 3.4.29
+
+Released December 14, 2026.
+
+- Add **Library Health** to the existing Administration library menu, with searchable findings, severity filters, New/Existing/Resolved comparison against the recorded release, and explicit incomplete-coverage reporting.
+- Link affected definitions to the existing editor, including selecting the correct group part. Require checkout for editing and reject stale navigation rather than guessing a target.
+- Add a **Template summary** tab to production review. Show additions, updates, retirements, restores, removals, renames, category/status/default changes and groups affected by shared definitions. Keep part definitions optional and retain the full **Field details** comparison.
+- Use stable SQLite identities and retirement history for comparisons. Rollback summaries describe the selected artifact and retain working drafts.
+- Keep production JSON unchanged during inspection and review. Publication still requires explicit acknowledgement and Publish, using the existing validation and stale-review safeguards. No production-format extension is required.
+
+Packages: [Editor 3.4.29](Release/Editor/TemplateEditor.ArcPro.3.5.v.3.4.29.esriAddinX) and [Administration 3.4.29](Release/Administration/TemplateAdministration.ArcPro.3.5.v.3.4.29.esriAddinX). Install one edition at a time.
+
+Validation passed 285 portable Administration tests and 2 Editor checks, including 11 new model/SQLite tests covering read-only baselines, stable issue identity, coverage-aware comparison, navigation, structural defects, shared defaults, renames, retirement/restore, rollback and the unchanged legacy fixture. WPF previews cover both themes, filtering, part visibility, acknowledgement and compact footers. Live Pro map/schema validation and native-host rendering remain pending.
+
+---
+
 # Template Editor and Template Administration 3.4.28
 
 Released December 14, 2026. This release collects the Administration milestones and Editor improvements since the last source release, 3.4.4.

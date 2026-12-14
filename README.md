@@ -1,4 +1,4 @@
-# Template Editor 3.4.28
+# Template Editor 3.4.30
 
 Template Editor is an ArcGIS Pro 3.5.9 add-in for placing configured utility templates from a JSON configuration file. It supports simple feature templates, grouped template layouts, non-spatial table records, placement previews, line splitting, parallel copy workflows, and Utility Network association prompts.
 
@@ -6,7 +6,7 @@ The template library opens in a narrow left sidebar tabbed with ArcGIS Pro's Con
 
 The add-in does not ship with a customer-specific template configuration. Each user or team selects their own template JSON and can generate their own optional association-rule JSON from the active map.
 
-## Current release: 3.4.28
+## Current release: 3.4.30
 
 See [release notes](RELEASE_NOTES.md) for the complete update since 3.4.4 and [the publishing threading audit](docs/publishing-threading-audit.md) for workflow checks and their limits.
 
@@ -15,9 +15,18 @@ See [release notes](RELEASE_NOTES.md) for the complete update since 3.4.4 and [t
 - A selectable **SQLite working library** stores drafts, retired templates, metadata and releases. Shared-drive masters use a local snapshot with exclusive checkout and check-in.
 - **Publish and Release History** reviews a versioned snapshot and updates production JSON only after explicit acknowledgement and publication. Rollback retains current working edits.
 - New templates support fixed geometry or free draw, domain-aware default attributes, and suggested names that follow key attributes until manually overridden.
-- Version 3.4.28 fixes the cross-thread error during release preparation. Both editions build from this repository; install only one edition at a time.
+- Version 3.4.30 adds reviewed bulk default-attribute maintenance. Version 3.4.29 adds Library Health and a template-level publication summary. Version 3.4.28 fixes the cross-thread error during release preparation. Both editions build from this repository; install only one edition at a time.
 
 The files under `TemplateCreationSupportingFiles` are historical authoring inputs and optional regression fixtures. They are not bundled as the production configuration or installed by either add-in.
+
+### Recent release packages
+
+| Version | Main changes | Editor | Administration |
+| --- | --- | --- | --- |
+| 3.4.30 | Bulk default attributes with domain-aware inputs and shared-part review | [Download](Release/Editor/TemplateEditor.ArcPro.3.5.v.3.4.30.esriAddinX) | [Download](Release/Administration/TemplateAdministration.ArcPro.3.5.v.3.4.30.esriAddinX) |
+| 3.4.29 | Library Health and template-level publication summaries | [Download](Release/Editor/TemplateEditor.ArcPro.3.5.v.3.4.29.esriAddinX) | [Download](Release/Administration/TemplateAdministration.ArcPro.3.5.v.3.4.29.esriAddinX) |
+
+Use 3.4.30 for current installations. Earlier packages are retained for version-specific testing; install only one edition at a time. [Release notes](RELEASE_NOTES.md) describe both milestones, validation results and remaining live Pro checks. Working-library saves do not publish production JSON.
 
 ## Requirements
 
@@ -54,7 +63,7 @@ dotnet build TemplateEditor.csproj -c Release
 
 Personal preferences are in **Project > Options > Template Editor > Appearance & feedback** and **Find Asset**. The **Templates** dockpane menu opens **Template Settings** for template source and placement configuration. Choose **Session Overrides** to open the **Attribute Overrides** tab directly. Placement Test is off by default; enable it under **Project > Options > Template Editor > Advanced**, then reopen Template Settings.
 
-Every normal build also copies the package to `Release/<edition>` with the version from `TemplateEditor.csproj`. For version 3.4.28, the standard package is `Release/Editor/TemplateEditor.ArcPro.3.5.v.3.4.28.esriAddinX`. A Debug build also installs the add-in locally by default; pass `-p:AutoDeployArcGISAddIn=false` to build Debug without installing it.
+Every normal build also copies the package to `Release/<edition>` with the version from `TemplateEditor.csproj`. For version 3.4.30, the standard package is `Release/Editor/TemplateEditor.ArcPro.3.5.v.3.4.30.esriAddinX`. A Debug build also installs the add-in locally by default; pass `-p:AutoDeployArcGISAddIn=false` to build Debug without installing it.
 
 Use an explicit MSBuild target when needed:
 
@@ -80,8 +89,8 @@ dotnet build TemplateEditor.csproj -c Release -p:AddInEdition=Administration
 Outputs, restore files, WPF intermediates, and packaging staging folders are
 isolated by edition under `bin/<edition>` and `obj/<edition>`. Release packages are:
 
-- `Release/Editor/TemplateEditor.ArcPro.3.5.v.3.4.28.esriAddinX`
-- `Release/Administration/TemplateAdministration.ArcPro.3.5.v.3.4.28.esriAddinX`
+- `Release/Editor/TemplateEditor.ArcPro.3.5.v.3.4.30.esriAddinX`
+- `Release/Administration/TemplateAdministration.ArcPro.3.5.v.3.4.30.esriAddinX`
 
 Both packages retain the existing add-in GUID, assembly name, DAML registrations,
 and user-settings location. Install one edition at a time: Administration replaces
@@ -922,3 +931,35 @@ Validation: portable Administration regression tests, Editor edition checks, and
 Publish release and Review rollback now capture the release name and notes on the window's UI thread before starting background SQLite preparation. Previously the background lambda read the dialog's TextBox properties directly, which caused "The calling thread cannot access this object because a different thread owns it." after submitting the release details. This error occurred before the production review and publication steps. Errors inside release actions now also record the exception stack in the existing log.
 
 The existing change review, acknowledgement, production validation, explicit Publish action and rollback safeguards remain in place. Validation reproduces the original WPF thread error and exercises the fixed publish and rollback preparation paths using temporary SQLite libraries in light and dark preview themes. It verifies captured names/notes, rollback targets, unchanged working drafts, unchanged production bytes and no new release records during preparation. The live ArcGIS Pro publish workflow still needs user verification; no production publish is performed during development.
+
+
+### Library health and publication summaries (3.4.29)
+
+Open **Library Health** from the existing Templates library menu in Administration. The report inspects the current working snapshot and compares findings with the last recorded production release using stable template identities. It lists structural errors, active-map compatibility warnings, placement advisories and checks that could not run. Search the findings or filter by severity and by New, Existing, Resolved or Not compared. Retired templates are historical records and are excluded from the working publication candidate. Legitimate repeated simple-template names retain the existing occurrence-aware resolver; they are not automatically treated as duplicate errors.
+
+Structural checks include missing names/targets, duplicate group names, unresolved parts, missing/repeated part IDs, malformed coordinates and broken or unsupported associations. Existing SDK validation supplies map target, field/default/domain, geometry and association-catalog findings. Map warnings describe the active map rather than every editor's deployment environment. Incomplete coverage is shown explicitly and does not falsely resolve previous warnings. If the active map view changes during the comparison, findings are left Not compared.
+
+Select a finding and choose **Open template** to edit its current working definition. A simple definition used inside a group opens that group with the affected part selected. Ambiguous names and resolved/library-wide findings do not guess an editable target. A portable library must be checked out before editing. The report checks the selected library and working revision before opening the editor and refreshes after it closes. Refresh also reloads changed snapshots. Some structural defects prevent the existing editor from loading a template; those still require maintenance, revision restore or source repair as appropriate.
+
+Production change review now opens on **Template summary**, with Added, Updated, Retired, Restored and Removed rows. It identifies renames, category/status/default changes and groups affected by shared part definitions. Part definitions are hidden initially and available through **Show part definitions**. **Field details** retains the complete comparison, including library metadata, ordering and formatting differences. Rollback summaries compare the selected release artifact against captured production bytes, not against newer working edits. Retirement labels use working-library history; an otherwise unrecorded disappearance is labeled Removed.
+
+Health inspection and change review do not publish production. Existing validation gates, explicit acknowledgement, stale-review checks, byte verification and publication locks remain in place. No new production JSON properties are introduced by this milestone.
+
+Validation includes 11 new model/SQLite regression tests, the existing portable suite, light/dark WPF health/summary previews and the 20-scenario publication/rollback workflow check. Detached previews substitute the Pro host and map validator; live ArcGIS Pro map/schema and native-theme verification remains required.
+
+
+### Bulk default attributes in Manage Templates (3.4.30)
+
+In the Administration library menu, open **Manage Templates**, check the intended templates or individual parts, then set **Change** to **Default attributes**. For this action, checking a group includes all of its resolved simple definitions. Shared definitions and repeated-name occurrences are resolved using the existing placement resolver and each definition is edited once. To omit a part from a group, uncheck the group and check the desired parts individually. Category and Template status retain their existing selection behavior.
+
+In the **Default attributes** tab, choose **Load checked fields** with the intended map active. Choose a field by alias/name; the picker shows how many loaded definitions have an editable field. Fields do not have to be in the initial capture-field list or already stored as defaults. Compatible schemas share one input row. Different types, domains, nullability, lengths or ranges receive separate inputs, even when the field name is the same. Hover over a row's target context to see its definitions. Current defaults show their common value or a mixed-value indication.
+
+Edit a value to enable **Apply** for that schema group, or explicitly check Apply to use the shown value. Coded fields use domain choices; other fields use typed scalar input, including Null when permitted. Only checked schema groups contribute requested changes. Subtype and system fields are excluded from bulk editing; change subtypes in Edit Template so dependent domains can be refreshed. Targets without applicable schema, missing/read-only fields and unchecked schema groups are listed as skipped during review.
+
+**Review changes** lists old/new defaults for every changed definition and every affected group/part, including unchecked groups that share a changed definition. Shared impacts or skipped definitions require a working-library acknowledgement before Save. Existing numeric codes, string codes and domain descriptions retain their storage representation; newly added coded defaults use the legacy description convention. Ambiguous domain descriptions are skipped rather than silently selecting another code. Numbers in text fields are accepted, and a numeric no-op preserves the existing number token and formatting.
+
+Map schemas are refreshed before review and again before saving. A failed schema refresh clears stale field metadata. If the reviewed changes would differ after refresh, saving is rejected until fields are reloaded and the changes reviewed again. Selection changes discard loaded inputs, and the selected library and database revision are checked before saving. Portable snapshots require checkout.
+
+Accepted changes create **one SQLite working revision**. The source features, template names, categories, statuses, geometry and associations are retained. Production JSON is unchanged until explicit Publish; publication summaries and history include the changed defaults and affected groups. No new production-config property is required.
+
+Validation includes 21 new model/SQLite tests, light/dark WPF controls and compact-layout checks, and 16 detached bulk-workflow scenarios covering save/cancel, shared acknowledgement, approved partial application, schema changes, invalid values, missing maps and read-only snapshots. Live ArcGIS Pro schema/host verification remains required.

@@ -1,15 +1,18 @@
 <framework:ProWindow x:Class="TemplateEditor.Administration.TemplateCategoryWindow" x:ClassModifier="internal"
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- xmlns:shared="clr-namespace:TemplateEditor"
+ xmlns:shared="clr-namespace:TemplateEditor" xmlns:local="clr-namespace:TemplateEditor.Administration"
  xmlns:framework="clr-namespace:ArcGIS.Desktop.Framework.Controls;assembly=ArcGIS.Desktop.Framework"
  Title="Administration - Manage templates" Width="1000" Height="700" MinWidth="420" MinHeight="300"
  Background="{DynamicResource Esri_DialogClientAreaBackgroundBrush}" Foreground="{DynamicResource Esri_TextControlBrush}" FontSize="12" Closing="OnClosing">
  <framework:ProWindow.Resources>
   <BooleanToVisibilityConverter x:Key="BoolVisible"/>
   <Style x:Key="CategoryButton" TargetType="Button" BasedOn="{StaticResource Esri_Button}"><Setter Property="Height" Value="32"/><Setter Property="Width" Value="160"/><Setter Property="Padding" Value="8,4"/><Setter Property="VerticalContentAlignment" Value="Center"/></Style>
+
+  <DataTemplate x:Key="BulkTextEditor"><StackPanel VerticalAlignment="Center" Margin="3"><DockPanel><ComboBox DockPanel.Dock="Right" Width="75" Margin="6,0,0,0" ItemsSource="{x:Static local:TemplateAttributeRow.Types}" SelectedItem="{Binding ValueType}" AutomationProperties.Name="Default value type"/><TextBox Text="{Binding Value, UpdateSourceTrigger=PropertyChanged, ValidatesOnDataErrors=True}" MinHeight="28" VerticalContentAlignment="Center" ToolTip="{Binding Error}" AutomationProperties.Name="{Binding Alias}"/></DockPanel><TextBlock Text="{Binding Error}" Visibility="{Binding HasError, Converter={StaticResource BoolVisible}}" TextWrapping="Wrap"/></StackPanel></DataTemplate>
+  <DataTemplate x:Key="BulkDomainEditor"><StackPanel VerticalAlignment="Center" Margin="3"><ComboBox ItemsSource="{Binding Choices}" SelectedItem="{Binding SelectedChoice}" DisplayMemberPath="Label" MinHeight="28" VerticalContentAlignment="Center" ToolTip="{Binding Error}" AutomationProperties.Name="{Binding Alias}"/><TextBlock Text="{Binding Error}" Visibility="{Binding HasError, Converter={StaticResource BoolVisible}}" TextWrapping="Wrap"/></StackPanel></DataTemplate>
  </framework:ProWindow.Resources>
  <Grid Margin="12"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-  <ScrollViewer x:Name="FilterScroll" MaxHeight="170" VerticalScrollBarVisibility="Auto"><StackPanel Margin="0,0,0,8">
+  <ScrollViewer x:Name="FilterScroll" MaxHeight="170" VerticalScrollBarVisibility="Auto"><ScrollViewer.Style><Style TargetType="ScrollViewer"><Style.Triggers><DataTrigger Binding="{Binding ElementName=MaintenanceTabs, Path=SelectedIndex}" Value="1"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style></ScrollViewer.Style><StackPanel Margin="0,0,0,8">
    <TextBlock Text="{Binding SourceLabel}" TextTrimming="CharacterEllipsis" ToolTip="{Binding SourceLabel}" Foreground="{DynamicResource Esri_TextStyleSubduedBrush}" Margin="0,0,0,6"/>
    <WrapPanel>
     <StackPanel Margin="0,0,10,6"><Label Content="_Search names or usage" Target="{Binding ElementName=Search}" Padding="0,0,0,3"/><TextBox x:Name="Search" Width="240" Text="{Binding Search, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Search category entries"/></StackPanel>
@@ -23,9 +26,9 @@
     <Button Click="ClearSelection" Style="{StaticResource CategoryButton}" Margin="0,0,6,6" AutomationProperties.Name="Clear selection"><StackPanel Orientation="Horizontal"><Image Source="{DynamicResource GenericCancel16}" Width="16" Height="16" Margin="0,0,6,0"/><TextBlock Text="Clear selection" VerticalAlignment="Center"/></StackPanel></Button>
    </WrapPanel>
   </StackPanel></ScrollViewer>
-  <DataGrid x:Name="Entries" Grid.Row="1" ItemsSource="{Binding VisibleRows}" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" HeadersVisibility="Column" EnableRowVirtualization="True" Style="{DynamicResource Esri_DataGrid}" RowStyle="{DynamicResource Esri_DataGridRow}" CellStyle="{DynamicResource Esri_DataGridCell}" ColumnHeaderStyle="{DynamicResource Esri_DataGridColumnHeader}" AutomationProperties.Name="Library entries for bulk template maintenance">
+  <TabControl x:Name="MaintenanceTabs" Grid.Row="1"><TabItem Header="Templates"><DataGrid x:Name="Entries" ItemsSource="{Binding VisibleRows}" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" HeadersVisibility="Column" EnableRowVirtualization="True" Style="{DynamicResource Esri_DataGrid}" RowStyle="{DynamicResource Esri_DataGridRow}" CellStyle="{DynamicResource Esri_DataGridCell}" ColumnHeaderStyle="{DynamicResource Esri_DataGridColumnHeader}" AutomationProperties.Name="Library entries for bulk template maintenance">
    <DataGrid.Columns>
-    <DataGridTemplateColumn Header="Apply" Width="48"><DataGridTemplateColumn.CellTemplate><DataTemplate><CheckBox IsChecked="{Binding IsChecked, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding MatchesFilter}" HorizontalAlignment="Center" VerticalAlignment="Center" AutomationProperties.Name="{Binding Name}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+    <DataGridTemplateColumn Header="Apply" Width="48"><DataGridTemplateColumn.CellTemplate><DataTemplate><CheckBox IsChecked="{Binding IsChecked, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding MatchesFilter}" ToolTip="For default attributes, a checked group includes all its resolved definitions. To omit a part, uncheck the group and check the intended parts individually." HorizontalAlignment="Center" VerticalAlignment="Center" AutomationProperties.Name="{Binding Name}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
     <DataGridTemplateColumn Header="Template" Width="2*" MinWidth="140"><DataGridTemplateColumn.CellTemplate><DataTemplate>
      <DockPanel Margin="{Binding Indent}" VerticalAlignment="Center">
       <ToggleButton IsChecked="{Binding IsExpanded, Mode=TwoWay}" Visibility="{Binding HasChildren, Converter={StaticResource BoolVisible}}" Width="24" Height="24" Margin="0,0,4,0" ToolTip="Expand or collapse template parts" AutomationProperties.Name="{Binding Name, StringFormat=Expand or collapse {0}}">
@@ -40,10 +43,29 @@
     <DataGridTextColumn Header="Category" Binding="{Binding Category}" IsReadOnly="True" Width="*" MinWidth="90"/>
     <DataGridTextColumn Header="Used by / parts" Binding="{Binding Usage}" IsReadOnly="True" Width="*" MinWidth="110"/>
    </DataGrid.Columns>
-  </DataGrid>
+  </DataGrid></TabItem>
+   <TabItem x:Name="AttributesTab" Header="Default attributes" Visibility="{Binding IsAttributeAction, Converter={StaticResource BoolVisible}}">
+    <Grid Margin="8"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+     <ScrollViewer x:Name="BulkHeaderScroll" MaxHeight="155" VerticalScrollBarVisibility="Auto"><StackPanel>
+      <DockPanel Margin="0,0,0,6"><Button Click="LoadAttributeFields" Style="{StaticResource CategoryButton}" DockPanel.Dock="Right" Margin="8,0,0,0" AutomationProperties.Name="Load checked fields"><StackPanel Orientation="Horizontal"><Image Source="{DynamicResource GenericRefresh16}" Width="16" Height="16" Margin="0,0,6,0"/><TextBlock Text="Load checked fields"/></StackPanel></Button><TextBlock Text="Check templates or parts in Templates, then load their map fields. Checked groups include their resolved definitions for this action." TextWrapping="Wrap" VerticalAlignment="Center"/></DockPanel>
+      <TextBlock Text="{Binding Bulk.SchemaStatus}" TextWrapping="Wrap" Foreground="{DynamicResource Esri_TextStyleSubduedBrush}"/>
+      <Label Content="Default _attribute" Target="{Binding ElementName=BulkField}" Padding="0,6,0,3"/><ComboBox x:Name="BulkField" ItemsSource="{Binding Bulk.Fields}" SelectedItem="{Binding Bulk.Field}" DisplayMemberPath="Label" IsEditable="True" IsReadOnly="True" IsTextSearchEnabled="True" TextSearch.TextPath="Label" AutomationProperties.Name="Bulk default attribute"/>
+      <TextBlock Text="{Binding Bulk.Coverage}" TextWrapping="Wrap" Margin="0,5,0,7"/>
+     </StackPanel></ScrollViewer>
+     <DataGrid x:Name="BulkValues" Grid.Row="1" ItemsSource="{Binding Bulk.Scopes}" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" HeadersVisibility="Column" Style="{DynamicResource Esri_DataGrid}" CellStyle="{DynamicResource Esri_DataGridCell}" RowStyle="{DynamicResource Esri_DataGridRow}" ColumnHeaderStyle="{DynamicResource Esri_DataGridColumnHeader}" AutomationProperties.Name="Default values by compatible schema">
+      <DataGrid.Columns>
+       <DataGridTemplateColumn Header="Apply" Width="48"><DataGridTemplateColumn.CellTemplate><DataTemplate><CheckBox IsChecked="{Binding IsIncluded, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" VerticalAlignment="Center" AutomationProperties.Name="{Binding Context, StringFormat=Apply to {0}}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+       <DataGridTemplateColumn Header="Compatible targets" Width="1.5*" MinWidth="120"><DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding Context}" ToolTip="{Binding TargetDetails}" TextWrapping="Wrap" Margin="4" VerticalAlignment="Center"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+       <DataGridTemplateColumn Header="Current default" Width="*" MinWidth="100"><DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding CurrentSummary}" TextTrimming="CharacterEllipsis" ToolTip="{Binding CurrentSummary}" Margin="4" VerticalAlignment="Center"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+       <DataGridTemplateColumn Header="New default" Width="2*" MinWidth="180"><DataGridTemplateColumn.CellTemplate><DataTemplate><ContentControl Content="{Binding Editor}" VerticalAlignment="Center" HorizontalContentAlignment="Stretch"><ContentControl.Style><Style TargetType="ContentControl"><Setter Property="ContentTemplate" Value="{StaticResource BulkTextEditor}"/><Style.Triggers><DataTrigger Binding="{Binding Editor.HasDomain}" Value="True"><Setter Property="ContentTemplate" Value="{StaticResource BulkDomainEditor}"/></DataTrigger></Style.Triggers></Style></ContentControl.Style></ContentControl></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+      </DataGrid.Columns>
+     </DataGrid>
+    </Grid>
+   </TabItem>
+  </TabControl>
   <StackPanel Grid.Row="2" Margin="0,8,0,0">
    <ScrollViewer x:Name="StatusScroll" MaxHeight="66" VerticalScrollBarVisibility="Auto"><StackPanel><TextBlock Text="{Binding SelectionStatus}" TextWrapping="Wrap"/><TextBlock x:Name="Status" TextWrapping="Wrap" FontWeight="SemiBold" AutomationProperties.LiveSetting="Polite"/></StackPanel></ScrollViewer>
-   <Grid Margin="0,6,0,6"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="130"/><ColumnDefinition Width="8"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+   <Grid Margin="0,6,0,6"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="145"/><ColumnDefinition Width="8"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
     <Label Content="Ch_ange" Target="{Binding ElementName=ChangeAction}" Padding="0,0,8,0" VerticalAlignment="Center"/>
     <ComboBox x:Name="ChangeAction" Grid.Column="1" ItemsSource="{Binding ChangeActions}" SelectedItem="{Binding ChangeAction}" AutomationProperties.Name="Bulk change type"/>
     <ComboBox x:Name="TargetCategory" Grid.Column="3" ItemsSource="{Binding Categories}" Text="{Binding TargetCategory, UpdateSourceTrigger=PropertyChanged}" IsEditable="True" IsTextSearchEnabled="False" AutomationProperties.Name="Existing or new category" Visibility="{Binding IsCategoryAction, Converter={StaticResource BoolVisible}}"/>
