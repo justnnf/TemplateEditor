@@ -65,7 +65,7 @@ internal static class AddinConfiguration
 	public static void SetSelectedTemplate(DisplayTemplate template)
 	{
 		PlacementAttributeOverrideService.ClearPendingPlacementOverridesUnlessSelected(template);
-		SelectedTemplate = template;
+		SelectedTemplate = template?.IsRetired == true ? null : template;
 	}
 
 	public static void ClearSelectedTemplate(bool resetMirrorMode = false)
@@ -118,7 +118,14 @@ internal static class AddinConfiguration
 
 	public static bool HasValidTemplateConfigPath()
 	{
-		return !string.IsNullOrWhiteSpace(TemplateConfigFilePath) && File.Exists(TemplateConfigFilePath);
+#if TEMPLATE_ADMINISTRATION
+		if (!string.IsNullOrWhiteSpace(Administration.TemplateWorkingLibrary.SelectedPath)) return Administration.TemplateWorkingLibrary.Exists(TemplateConfigFilePath);
+		if (string.IsNullOrWhiteSpace(TemplateConfigFilePath)) return false;
+		return File.Exists(TemplateConfigFilePath) || Administration.TemplateWorkingLibrary.Exists(TemplateConfigFilePath);
+#else
+		if (string.IsNullOrWhiteSpace(TemplateConfigFilePath)) return false;
+		return File.Exists(TemplateConfigFilePath);
+#endif
 	}
 
 	public static bool IsSetupComplete()
@@ -143,7 +150,11 @@ internal static class AddinConfiguration
 
 	public static TemplateConfig LoadTemplateConfig()
 	{
+#if TEMPLATE_ADMINISTRATION
+		return Administration.TemplateWorkingLibrary.ReadBrowser(TemplateConfigFilePath);
+#else
 		return LoadTemplateConfig(TemplateConfigFilePath);
+#endif
 	}
 
 	public static string PromptForTemplateConfigFilePath(string initialPath)

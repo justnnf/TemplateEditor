@@ -65,6 +65,8 @@ internal sealed class TemplateSettingsWindow : ArcGIS.Desktop.Framework.Controls
 
 	private readonly CheckBox _validateConfigCheckBox;
 
+	private readonly ComboBox _templateStatusFilterComboBox;
+
 	private readonly CheckBox _preventDefaultVersionPlacementCheckBox;
 
 	private readonly TextBox _ignoredLineTerminalNamesTextBox;
@@ -221,10 +223,12 @@ internal sealed class TemplateSettingsWindow : ArcGIS.Desktop.Framework.Controls
 	private bool _sessionOverridesLoaded;
 
 	public TemplateEditorSettings Settings { get; }
+	private bool _savingSettings;
 
 	public TemplateSettingsWindow(TemplateEditorSettings settings, bool showAttributeOverrides = false)
 	{
 		Settings = settings.Clone();
+		Closing += (_, args) => { if (_savingSettings) args.Cancel = true; };
 		if (TryFindResource("Esri_Button") is Style buttonStyle)
 		{
 			Resources[typeof(Button)] = new Style(typeof(Button), buttonStyle);
@@ -239,6 +243,9 @@ internal sealed class TemplateSettingsWindow : ArcGIS.Desktop.Framework.Controls
 		base.FontFamily = new FontFamily("Segoe UI");
 		base.FontSize = 12.0;
 		_templateConfigPathTextBox = CreateTextBox(Settings.TemplateConfigFilePath ?? string.Empty);
+		_templateStatusFilterComboBox = CreateComboBox(Settings.TemplateStatusFilter, ("All statuses", "All statuses"), ("Active only", "Active"), ("Obsolete only", "Obsolete"));
+		System.Windows.Automation.AutomationProperties.SetName(_templateStatusFilterComboBox, "Template status visibility filter");
+		SetToolTip(_templateStatusFilterComboBox, "Choose which template statuses appear in the library. This is a personal display preference and does not edit or publish templates.");
 		_validateConfigCheckBox = CreateCheckBox("Validate template configuration when the editor opens", Settings.ValidateConfig);
 		_preventDefaultVersionPlacementCheckBox = CreateCheckBox("Prevent template placement into DEFAULT versions", Settings.PreventDefaultVersionPlacement);
 		_ignoredLineTerminalNamesTextBox = CreateTextBox(TemplateEditorSettings.FormatGroupNames(Settings.IgnoredLineTerminalNames));
@@ -370,6 +377,10 @@ internal sealed class TemplateSettingsWindow : ArcGIS.Desktop.Framework.Controls
 		tabs.Items.Add(new TabItem { Header = "Associations", Content = BuildAssociationTab() });
 		var attributeOverrides = new TabItem { Header = "Attribute Overrides", Content = BuildAttributeOverridesTab() };
 		tabs.Items.Add(attributeOverrides);
+#if TEMPLATE_ADMINISTRATION
+		tabs.Items.Add(new TabItem { Header = "Working Library", Content = new Administration.WorkingLibrarySettingsControl(Settings) });
+		tabs.Items.Add(new TabItem { Header = "Administration", Content = new Administration.TemplateCaptureSettingsControl(Settings) });
+#endif
 		if (PlacementTestOptionsPage.IsPlacementTestEnabled)
 			tabs.Items.Add(new TabItem { Header = "Placement Test", Content = new PlacementTestView() });
 		tabs.SelectedItem = showAttributeOverrides ? attributeOverrides : tabs.Items[0];
@@ -380,6 +391,7 @@ internal sealed class TemplateSettingsWindow : ArcGIS.Desktop.Framework.Controls
 	{
 		StackPanel stackPanel = CreateTabPanel();
 		stackPanel.Children.Add(CreateGroupBox("Template Configuration", BuildTemplateConfigSection()));
+		stackPanel.Children.Add(CreateGroupBox("Template Library", CreateFormGrid(("Show template statuses", _templateStatusFilterComboBox))));
 		stackPanel.Children.Add(CreateGroupBox("Placement Safety", CreateCheckBoxPanel(_preventDefaultVersionPlacementCheckBox)));
 		stackPanel.Children.Add(CreateGroupBox("Line End Terminals", CreateFormGrid(("Ignored terminal names", _ignoredLineTerminalNamesTextBox), ("Allowed terminal names (blank = all)", _allowedLineTerminalNamesTextBox))));
 		return WrapTab(stackPanel);
@@ -985,7 +997,11 @@ internal sealed class TemplateSettingsWindow : ArcGIS.Desktop.Framework.Controls
 		{
 			Height = GridLength.Auto
 		});
+#if TEMPLATE_ADMINISTRATION
+		TextBlock element = CreateLabel("Production JSON destination (updated only by Publish)");
+#else
 		TextBlock element = CreateLabel("Template config file");
+#endif
 		Grid.SetColumnSpan(element, 2);
 		grid.Children.Add(element);
 		Grid.SetRow(_templateConfigPathTextBox, 1);
@@ -999,7 +1015,12 @@ internal sealed class TemplateSettingsWindow : ArcGIS.Desktop.Framework.Controls
 		};
 		button.Click += delegate
 		{
+#if TEMPLATE_ADMINISTRATION
+			var destination = new SaveFileDialog { Title = "Select production JSON destination", Filter = "JSON config (*.json)|*.json", DefaultExt = ".json", OverwritePrompt = false, FileName = string.IsNullOrWhiteSpace(_templateConfigPathTextBox.Text) ? "TemplateConfig.json" : _templateConfigPathTextBox.Text };
+			string text = destination.ShowDialog(this) == true ? destination.FileName : null;
+#else
 			string text = AddinConfiguration.PromptForTemplateConfigFilePath(_templateConfigPathTextBox.Text);
+#endif
 			if (!string.IsNullOrWhiteSpace(text))
 			{
 				_templateConfigPathTextBox.Text = text;
@@ -1174,16 +1195,29 @@ internal sealed class TemplateSettingsWindow : ArcGIS.Desktop.Framework.Controls
 		return stackPanel;
 	}
 
-	private void SaveButton_Click(object sender, RoutedEventArgs e)
+	private async void SaveButton_Click(object sender, RoutedEventArgs e)
 	{
+		if (_savingSettings) return;
+		_savingSettings = true; IsEnabled = false;
 		try
 		{
 			Settings.TemplateConfigFilePath = (string.IsNullOrWhiteSpace(_templateConfigPathTextBox.Text) ? null : _templateConfigPathTextBox.Text.Trim());
+#if TEMPLATE_ADMINISTRATION
+			string previous = Administration.TemplateWorkingLibrary.SelectedPath;
+			string requested = string.IsNullOrWhiteSpace(Settings.WorkingLibraryFilePath) ? null : Path.GetFullPath(Settings.WorkingLibraryFilePath.Trim());
+			if (!string.Equals(previous, requested, StringComparison.OrdinalIgnoreCase) && Administration.TemplateWorkingLibrary.HasPendingCheckout(previous)) throw new InvalidOperationException("Check in the current library or save and release its recovery copy before switching libraries.");
+			Settings.WorkingLibraryFilePath = requested;
+			if (requested != null) await Task.Run(() => new Administration.SqliteWorkingLibrary(Administration.TemplateWorkingLibrary.Selected(requested).EnsureSnapshot()).Verify());
+			if (Settings.TemplateConfigFilePath != null && !string.Equals(Path.GetExtension(Settings.TemplateConfigFilePath), ".json", StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("Choose a .json production destination.");
+			if (requested == null && !string.IsNullOrWhiteSpace(Settings.TemplateConfigFilePath) && !File.Exists(Settings.TemplateConfigFilePath) && !File.Exists(Administration.TemplateWorkingLibrary.DatabaseFor(Settings.TemplateConfigFilePath))) throw new InvalidOperationException("Select an existing production config or a portable working library first.");
+#else
 			if (!string.IsNullOrWhiteSpace(Settings.TemplateConfigFilePath) && !File.Exists(Settings.TemplateConfigFilePath))
 			{
 				throw new InvalidOperationException("The selected template configuration file could not be found.");
 			}
+#endif
 			Settings.ValidateConfig = _validateConfigCheckBox.IsChecked == true;
+			Settings.TemplateStatusFilter = GetSelectedComboValue(_templateStatusFilterComboBox);
 			Settings.PreventDefaultVersionPlacement = _preventDefaultVersionPlacementCheckBox.IsChecked == true;
 			Settings.IgnoredLineTerminalNames = TemplateEditorSettings.ParseGroupNames(_ignoredLineTerminalNamesTextBox.Text);
 			Settings.AllowedLineTerminalNames = TemplateEditorSettings.ParseGroupNames(_allowedLineTerminalNamesTextBox.Text);
@@ -1245,6 +1279,7 @@ internal sealed class TemplateSettingsWindow : ArcGIS.Desktop.Framework.Controls
 			Settings.AssociationRulesJsonPath = (string.IsNullOrWhiteSpace(_associationRulesJsonPathTextBox.Text) ? null : AtomicFileService.NormalizeJsonFilePath(_associationRulesJsonPathTextBox.Text));
 			Settings.SessionAttributeOverrides = GetSessionOverrideValues();
 			Settings.Normalize();
+			_savingSettings = false;
 			base.DialogResult = true;
 			Close();
 		}
@@ -1252,6 +1287,7 @@ internal sealed class TemplateSettingsWindow : ArcGIS.Desktop.Framework.Controls
 		{
 			DialogService.Show(ex.Message, "Template Settings");
 		}
+		finally { _savingSettings = false; IsEnabled = true; }
 	}
 
 	private void BrowseAssociationRulesJsonPath_Click(object sender, RoutedEventArgs e)

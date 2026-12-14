@@ -150,14 +150,14 @@ public partial class PlacementTestView : UserControl
 		int placed = results.Count(result => result.Status == "Placed");
 		int partial = results.Count(result => result.Status == "Partially placed");
 		int failed = results.Count - placed - partial;
-		var header = $"Placement test — {mapName}\nGrid spacing: {spacing:g} m | Fallback line: {lineLength:g} m\n" +
+		var header = $"Placement test - {mapName}\nGrid spacing: {spacing:g} m | Fallback line: {lineLength:g} m\n" +
 			$"{placed} placed, {partial} partially placed, {failed} failed, {total - results.Count} skipped";
 		if (stopped != null)
 			header += "\n" + stopped;
 
 		return header + "\n\n" + string.Join("\n", results.OrderBy(result => result.Status == "Placed")
 			.ThenBy(result => result.Status == "Partially placed")
-			.Select(result => $"{result.Status} — {result.Template}" +
+			.Select(result => $"{result.Status} - {result.Template}" +
 				(string.IsNullOrEmpty(result.Details) ? "" : "\n  " + result.Details)));
 	}
 

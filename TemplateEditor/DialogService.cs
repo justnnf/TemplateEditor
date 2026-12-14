@@ -69,8 +69,8 @@ internal static class DialogService
 			{
 				string notificationTitle = severity switch
 				{
-					FeedbackSeverity.Warning => title + " — Warning",
-					FeedbackSeverity.Error => title + " — Error",
+					FeedbackSeverity.Warning => title + " - Warning",
+					FeedbackSeverity.Error => title + " - Error",
 					_ => title
 				};
 				FrameworkApplication.AddNotification(new Notification

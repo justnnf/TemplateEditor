@@ -1,0 +1,9 @@
+<Project>
+  <PropertyGroup>
+    <AddInEdition Condition="'$(AddInEdition)' == ''">Editor</AddInEdition>
+    <!-- Set these before SDK imports so restore and WPF compilation are isolated. -->
+    <BaseIntermediateOutputPath>obj\$(AddInEdition)\</BaseIntermediateOutputPath>
+    <BaseOutputPath>bin\$(AddInEdition)\</BaseOutputPath>
+    <DefaultItemExcludes>$(DefaultItemExcludes);$(MSBuildProjectDirectory)\obj\**;$(MSBuildProjectDirectory)\bin\**</DefaultItemExcludes>
+  </PropertyGroup>
+</Project>

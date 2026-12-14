@@ -1,0 +1,374 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows;
+using ArcGIS.Desktop.Framework;
+
+namespace TemplateEditor.Administration;
+
+internal static class TemplateAdministrationService
+{
+	private static bool _isOpen;
+	public static Task CreateAsync() => OpenAsync(null);
+	public static Task EditAsync(DisplayTemplate template) => template?.IsRetired == true ? Task.CompletedTask : OpenAsync(template);
+	public static async Task RestoreAsync(DisplayTemplate target)
+	{
+		if (_isOpen || target is not { IsRetired: true, IsGroupChild: false } || string.IsNullOrEmpty(target.RetirementId)) return;
+		_isOpen = true;
+		try
+		{
+			string path = ConfiguredPath(), master = TemplateWorkingLibrary.SelectedPath;
+			var library = await Task.Run(() => TemplateWorkingLibrary.Open(path));
+			void CheckContext() { CheckLibrary(path); if (!string.Equals(master, TemplateWorkingLibrary.SelectedPath, StringComparison.OrdinalIgnoreCase)) throw new IOException("The selected library changed. Reopen Restore."); PortableWorkingLibrary.AssertWritable(library.DatabasePath); }
+			CheckContext(); var document = await Task.Run(library.ReadDocument);
+			var catalog = await Task.Run(() => library.ReadBrowseCatalog(document));
+			if (!catalog.Retired.Any(item => item.LibraryTemplateId == target.LibraryTemplateId && item.RetirementId == target.RetirementId)) throw new IOException("This retirement is no longer current. Reload Templates.");
+			var entry = await Task.Run(() => library.Hydrate(library.Retirements().Single(item => item.Record.Id == target.RetirementId)));
+			var plan = await Task.Run(() => TemplateRetirement.PrepareRestore(document, entry.Record));
+			if (!await ReviewAsync(document, plan.Proposed, FrameworkApplication.Current.MainWindow, plan.Explanation, "Restore template", "Administration - Review restore", TemplateRetirement.ReviewChanges(plan.Record, restoring: true))) return;
+			CheckContext(); await Task.Run(() => TemplateRetirementStore.Restore(entry, plan));
+			EditorDockpaneViewModel.ReloadConfig();
+			DialogService.ShowToast(TemplateWorkingLibrary.SavedMessage(plan.Proposed, "Template restored."), "Template Administration", FeedbackSeverity.Success);
+		}
+		catch (Exception exception) { LogService.LogException("Template restore failed.", exception); DialogService.Show(exception.Message, "Template Restore"); }
+		finally { _isOpen = false; }
+	}
+	public static async Task ViewHistoryAsync(DisplayTemplate target)
+	{
+		if (_isOpen) return; _isOpen = true;
+		try
+		{
+			string path = ConfiguredPath(), selectedMaster = TemplateWorkingLibrary.SelectedPath;
+			var library = await Task.Run(() => TemplateWorkingLibrary.Open(path));
+			var document = await Task.Run(library.ReadDocument);
+			string identity = library.HistoryIdentity(document, target);
+			var entries = await Task.Run(() => library.TemplateHistory(identity));
+			void CheckContext()
+			{
+				CheckLibrary(path);
+				if (!string.Equals(selectedMaster, TemplateWorkingLibrary.SelectedPath, StringComparison.OrdinalIgnoreCase)) throw new IOException("The selected working library changed. Reopen History from the template library.");
+			}
+			bool CanEdit() { try { PortableWorkingLibrary.AssertWritable(library.DatabasePath); return true; } catch { return false; } }
+			var current = entries.FirstOrDefault(item => item.IsCurrent) ?? entries[0];
+			var window = new TemplateHistoryWindow(FrameworkApplication.Current.MainWindow, current.Name, current.Kind, entries,
+				async () => { CheckContext(); return await Task.Run(() => library.TemplateHistory(identity)); },
+				(selected, baseline) => Task.Run(() => library.CompareTemplateHistory(selected, baseline)),
+				async (selected, owner) =>
+				{
+					CheckContext(); PortableWorkingLibrary.AssertWritable(library.DatabasePath);
+					var original = await Task.Run(library.ReadDocument);
+					var plan = await Task.Run(() => library.PrepareTemplateRevisionRestore(original, selected));
+					if (!plan.Proposed.HasChanges) { DialogService.ShowToast("This template already matches the selected revision.", "Template History", FeedbackSeverity.Success); return false; }
+					if (!await ReviewAsync(original, plan.Proposed, owner, plan.Explanation, "Restore working revision", "Administration - Review revision restore", plan.Changes)) return false;
+					CheckContext();
+					await Task.Run(() => plan.Proposed.Save("Restore template revision " + selected.CommitId + ": " + selected.Name));
+					EditorDockpaneViewModel.ReloadConfig();
+					DialogService.ShowToast(TemplateWorkingLibrary.SavedMessage(plan.Proposed, "Template revision restored."), "Template History", FeedbackSeverity.Success);
+					return true;
+				}, CanEdit);
+			window.ShowDialog();
+		}
+		catch (Exception exception) { LogService.LogException("Template history could not be opened.", exception); DialogService.Show(exception.Message, "Template History"); }
+		finally { _isOpen = false; }
+	}
+	public static async Task OpenWorkingLibraryAsync()
+	{
+		if (_isOpen) return; _isOpen = true;
+		try
+		{
+			string production = AddinConfiguration.TemplateConfigFilePath;
+			var selected = string.IsNullOrWhiteSpace(TemplateWorkingLibrary.SelectedPath) ? null : TemplateWorkingLibrary.Selected();
+			string paths = "Working master: " + (selected?.MasterPath ?? "Automatic local library") + "\nLocal snapshot: " + (selected?.LocalPath ?? (string.IsNullOrWhiteSpace(production) ? "Not imported" : TemplateWorkingLibrary.DatabaseFor(production))) + "\nProduction JSON: " + (string.IsNullOrWhiteSpace(production) ? "Not configured" : production);
+			string Destination(string title)
+			{
+				var dialog = new Microsoft.Win32.SaveFileDialog { Title = title, Filter = "SQLite library (*.sqlite)|*.sqlite", DefaultExt = ".sqlite", FileName = "TemplateLibrary.sqlite", OverwritePrompt = true };
+				return dialog.ShowDialog(FrameworkApplication.Current.MainWindow) == true ? dialog.FileName : null;
+			}
+			var window = new WorkingLibraryWindow(FrameworkApplication.Current.MainWindow, paths,
+				() => Task.Run(() => selected?.Status() ?? "Automatic local library. Save library copy to create a portable master, then select it in Template Settings > Working Library. Existing local editing remains available."),
+				async command =>
+				{
+					if (command is "copy" or "recover")
+					{
+						string destination = Destination(command == "copy" ? "Save portable library copy" : "Save recovery copy and release checkout"); if (destination == null) return;
+						if (command == "recover") { if (selected == null) throw new InvalidOperationException("Select a portable library first."); await Task.Run(() => selected.SaveAndReleaseRecovery(destination)); }
+						else await Task.Run(() => PortableWorkingLibrary.CopyLibrary(TemplateWorkingLibrary.Open(production), destination));
+						DialogService.ShowToast("Library copy saved to " + destination + ". Select it in Template Settings when ready. Production JSON is unchanged.", "Working Library", FeedbackSeverity.Success);
+					}
+					else if (command == "import")
+					{
+						var input = new Microsoft.Win32.OpenFileDialog { Title = "Import production JSON into a new working library", Filter = "JSON config (*.json)|*.json", CheckFileExists = true };
+						if (input.ShowDialog(FrameworkApplication.Current.MainWindow) != true) return;
+						string destination = Destination("Create portable working library"); if (destination == null) return;
+						string inputPath = input.FileName;
+						await Task.Run(() =>
+						{
+							string temporary = Path.Combine(AddinConfiguration.LocalUserDataDirectoryPath, "WorkingLibraries", "portable-import-" + Guid.NewGuid().ToString("N") + ".sqlite");
+							try { PortableWorkingLibrary.CopyLibrary(SqliteWorkingLibrary.Import(inputPath, temporary), destination); }
+							finally { if (File.Exists(temporary)) File.Delete(temporary); }
+						});
+						DialogService.ShowToast("Working library created. Select it in Template Settings > Working Library. The imported JSON and retirement archives were retained.", "Working Library", FeedbackSeverity.Success);
+					}
+					else
+					{
+						if (selected == null) throw new InvalidOperationException("Select a portable SQLite file in Template Settings > Working Library first.");
+						await Task.Run(() => { switch (command) { case "checkout": selected.CheckOut(); break; case "resume": selected.Resume(); break; case "checkin": selected.CheckIn(); break; case "refresh": selected.Refresh(); break; default: throw new ArgumentException("Unknown library action."); } });
+					}
+					if (AddinConfiguration.HasValidTemplateConfigPath()) EditorDockpaneViewModel.ReloadConfig();
+				}, command => command switch
+				{
+					"import" => true,
+					"copy" => AddinConfiguration.HasValidTemplateConfigPath(),
+					"checkout" => selected != null && !selected.IsCheckedOut && !selected.HasRecovery,
+					"resume" => selected != null && !selected.IsCheckedOut && selected.HasRecovery,
+					"checkin" => selected?.IsCheckedOut == true,
+					"refresh" => selected != null && !selected.HasRecovery && !selected.IsCheckedOut,
+					"recover" => selected?.HasRecovery == true,
+					_ => false
+				});
+			window.ShowDialog();
+			if (AddinConfiguration.HasValidTemplateConfigPath()) EditorDockpaneViewModel.ReloadConfig();
+		}
+		catch (Exception exception) { LogService.LogException("Working-library operation failed.", exception); DialogService.Show(exception.Message, "Working Library"); }
+		finally { _isOpen = false; }
+	}
+	public static async Task OpenReleasesAsync()
+	{
+		if (_isOpen) return; _isOpen = true;
+		try
+		{
+			string path = ConfiguredPath();
+			var library = await Task.Run(() => TemplateWorkingLibrary.Open(path));
+			var releases = await Task.Run(() => library.Releases());
+			var window = new ReleaseHistoryWindow(FrameworkApplication.Current.MainWindow, path, releases, async (target, owner) =>
+			{
+				CheckLibrary(path);
+				var details = new ReleaseDetailsWindow(owner, (target == null ? "Release " : "Rollback ") + (releases.Max(item => item.Number) + 1), target == null ? "Publish the current working library. The next screen reviews changes against production before you confirm." : "Restore production from " + target.Version + ". Current working edits are retained.");
+				if (details.ShowDialog() != true) return false;
+				var plan = await details.PreparePublicationAsync(library, target?.Id);
+				var report = await CommonFunctions.ValidateConfigurationAsync(TemplateConfigDocument.FromUtf8(plan.Bytes).ReadConfig());
+				string findings = "Production: " + path + "\nRelease: " + plan.Release.Version + "\nSHA256: " + plan.Release.Hash + "\n" + (target == null ? "Working revision: " + plan.WorkingCommit : "Rollback source: " + target.Version + ". Working edits remain unchanged.") + "\n\n" + (report.Errors.Any() ? "Publishing is blocked until configuration errors are resolved.\n" : "Only the explicit publish action replaces production.\n") + report.CopyText;
+				if (new TemplateSaveReviewWindow(owner, plan.Changes, findings, !report.Errors.Any(), target == null ? "Publish release" : "Publish rollback", "Administration - Review production changes", requireAcknowledgement: true).ShowDialog() != true) return false;
+				CheckLibrary(path);
+				var published = await Task.Run(() => library.Publish(plan));
+				EditorDockpaneViewModel.ReloadConfig();
+				DialogService.ShowToast("Published " + published.Version + ". Production JSON was updated.", "Template Administration", FeedbackSeverity.Success);
+				return true;
+			}, async release => { CheckLibrary(path); return await Task.Run(() => library.ReconcilePublication(release.Id)); });
+			window.ShowDialog();
+			EditorDockpaneViewModel.ReloadConfig();
+		}
+		catch (Exception exception) { LogService.LogException("Template release operation failed.", exception); DialogService.Show(exception.Message, "Template Releases"); }
+		finally { _isOpen = false; }
+	}
+
+	public static async Task VerifyWorkingLibraryAsync()
+	{
+		if (_isOpen) return; _isOpen = true;
+		try
+		{
+			string path = ConfiguredPath();
+			var result = await Task.Run(() => { var library = TemplateWorkingLibrary.Open(path); return (Info: library.Info(), Report: library.Verify()); });
+			DialogService.Show($"Working library: {result.Info.DatabasePath}\nWorking revision: {result.Info.CommitId}\nActive entries: {result.Info.Templates}\nRetirement records: {result.Info.Retirements}\n\nVerified {result.Report.Snapshots} snapshots and {result.Report.Links} group-part assignments. The imported config reconstructs byte for byte.\nProduction still matches the imported baseline: {(result.Report.ProductionMatchesImport ? "Yes" : "No - production differs or is unavailable")}\n\nProduction JSON is not written by working-library saves. Use Publish and Release History to review and explicitly publish a release.", "Working Library Verification");
+		}
+		catch (Exception exception) { LogService.LogException("Working-library verification failed.", exception); DialogService.Show(exception.Message, "Working Library Verification"); }
+		finally { _isOpen = false; }
+	}
+
+	public static async Task ExportPreviewAsync()
+	{
+		if (_isOpen) return; _isOpen = true;
+		try
+		{
+			string path = ConfiguredPath();
+			var dialog = new Microsoft.Win32.SaveFileDialog { Title = "Export working JSON preview", Filter = "JSON config (*.json)|*.json", DefaultExt = ".json", FileName = Path.GetFileNameWithoutExtension(path) + ".working-preview.json", OverwritePrompt = false };
+			if (dialog.ShowDialog(FrameworkApplication.Current.MainWindow) != true) return;
+			await Task.Run(() => TemplateWorkingLibrary.Open(path).ExportPreview(dialog.FileName));
+			DialogService.ShowToast("Working preview exported to:\n" + dialog.FileName + "\nProduction JSON is unchanged.", "Template Administration", FeedbackSeverity.Success);
+		}
+		catch (Exception exception) { LogService.LogException("Working preview export failed.", exception); DialogService.Show(exception.Message, "Export Working Preview"); }
+		finally { _isOpen = false; }
+	}
+
+	private static string ConfiguredPath()
+	{
+		AddinConfiguration.ReloadUserSettingsIfMissing();
+		if (!AddinConfiguration.HasValidTemplateConfigPath()) throw new InvalidOperationException("Choose a template config in Template Settings first.");
+		return string.IsNullOrWhiteSpace(AddinConfiguration.TemplateConfigFilePath) ? null : Path.GetFullPath(AddinConfiguration.TemplateConfigFilePath);
+	}
+	private static void CheckLibrary(string path)
+	{
+		if (!string.Equals(ConfiguredPath(), path, StringComparison.OrdinalIgnoreCase)) throw new IOException("The configured library changed. Reopen this operation from the Templates library.");
+	}
+
+	public static async Task DuplicateAsync(DisplayTemplate target)
+	{
+		if (_isOpen || target?.IsRetired == true) return; _isOpen = true;
+		try
+		{
+			string path = ConfiguredPath(); var document = await Task.Run(() => TemplateWorkingLibrary.Load(path));
+			var source = TemplateLibraryMaintenance.ResolveTarget(document, target);
+			var window = new DuplicateTemplateWindow(FrameworkApplication.Current.MainWindow, source, TemplateLibraryMaintenance.Categories(document), async (name, category, owner) =>
+			{
+				CheckLibrary(path);
+				var plan = await Task.Run(() => TemplateLibraryMaintenance.Duplicate(document, source, name, category));
+				if (!await ReviewAsync(document, plan.Proposed, owner, plan.Explanation, "Create duplicate", "Administration - Review duplicate", plan.Changes)) return false;
+				CheckLibrary(path); await Task.Run(() => plan.Proposed.Save("Duplicate template: " + name.Trim()));
+				EditorDockpaneViewModel.ReloadConfig();
+				DialogService.ShowToast(TemplateWorkingLibrary.SavedMessage(plan.Proposed, "Created '" + name.Trim() + "'."), "Template Administration", FeedbackSeverity.Success);
+				return true;
+			});
+			window.ShowDialog();
+		}
+		catch (Exception exception) { LogService.LogException("Template duplication failed.", exception); DialogService.Show(exception.Message, "Duplicate Template"); }
+		finally { _isOpen = false; }
+	}
+
+	public static async Task ManageCategoriesAsync()
+	{
+		if (_isOpen) return; _isOpen = true;
+		try
+		{
+			string path = ConfiguredPath(); var document = await Task.Run(() => TemplateWorkingLibrary.Load(path));
+			var window = new TemplateCategoryWindow(FrameworkApplication.Current.MainWindow, new TemplateCategoryViewModel(document), async (model, owner) =>
+			{
+				CheckLibrary(path);
+				var selected = model.CheckedEntries.ToArray(); string category = model.TargetCategory, status = model.TargetStatus; bool statusChange = model.IsStatusAction;
+				var plan = await Task.Run(() => statusChange ? TemplateLibraryMaintenance.AssignStatus(document, selected, status) : TemplateLibraryMaintenance.AssignCategory(document, selected, category));
+				if (!plan.Proposed.HasChanges) { DialogService.ShowToast("The checked entries already have the requested values.", "Template Administration", FeedbackSeverity.Success); return true; }
+				if (!await ReviewAsync(document, plan.Proposed, owner, plan.Explanation, statusChange ? "Apply statuses" : "Apply categories", "Administration - Review template changes", plan.Changes)) return false;
+				CheckLibrary(path); await Task.Run(() => plan.Proposed.Save(statusChange ? "Assign template status: " + status : "Assign category: " + category.Trim()));
+				EditorDockpaneViewModel.ReloadConfig();
+				DialogService.ShowToast(TemplateWorkingLibrary.SavedMessage(plan.Proposed, statusChange ? "Template statuses updated." : "Categories updated."), "Template Administration", FeedbackSeverity.Success);
+				return true;
+			});
+			window.ShowDialog();
+		}
+		catch (Exception exception) { LogService.LogException("Template maintenance failed.", exception); DialogService.Show(exception.Message, "Manage Templates"); }
+		finally { _isOpen = false; }
+	}
+
+	public static async Task RetireAsync(DisplayTemplate target)
+	{
+		if (_isOpen || target?.IsRetired == true) return;
+		_isOpen = true;
+		try
+		{
+			string path = ConfiguredPath();
+			var document = await Task.Run(() => TemplateWorkingLibrary.Load(path));
+			var plan = await Task.Run(() => TemplateRetirement.Prepare(document, target));
+			if (!await ReviewAsync(document, plan.Proposed, FrameworkApplication.Current.MainWindow, plan.Explanation, "Retire template", "Administration - Review retirement", TemplateRetirement.ReviewChanges(plan.Record, restoring: false))) return;
+			CheckLibrary(path);
+			string warning = await Task.Run(() => TemplateRetirementStore.Retire(plan));
+			EditorDockpaneViewModel.ReloadConfig();
+			DialogService.ShowToast(TemplateWorkingLibrary.SavedMessage(plan.Proposed, "Template retired. Restore it from the Retired Templates menu."), "Template Administration", FeedbackSeverity.Success);
+			if (warning != null) DialogService.Show(warning, "Retirement record status");
+		}
+		catch (Exception exception) { LogService.LogException("Template retirement failed.", exception); DialogService.Show(exception.Message, "Template Retirement"); }
+		finally { _isOpen = false; }
+	}
+
+	public static async Task OpenRetiredAsync()
+	{
+		if (_isOpen) return;
+		_isOpen = true;
+		try
+		{
+			string path = ConfiguredPath();
+			var entries = await Task.Run(() => TemplateWorkingLibrary.Open(path).Retirements());
+			var window = new RetiredTemplatesWindow(FrameworkApplication.Current.MainWindow, path, entries, async (entry, owner) =>
+			{
+				CheckLibrary(path);
+				var current = await Task.Run(() => TemplateWorkingLibrary.Load(path));
+				entry = await Task.Run(() => TemplateWorkingLibrary.Hydrate(entry, current));
+				var plan = await Task.Run(() => TemplateRetirement.PrepareRestore(current, entry.Record));
+				if (!await ReviewAsync(current, plan.Proposed, owner, plan.Explanation, "Restore template", "Administration - Review restore", TemplateRetirement.ReviewChanges(plan.Record, restoring: true))) return false;
+				CheckLibrary(path);
+				string warning = await Task.Run(() => TemplateRetirementStore.Restore(entry, plan));
+				EditorDockpaneViewModel.ReloadConfig();
+				DialogService.ShowToast(TemplateWorkingLibrary.SavedMessage(plan.Proposed, "Template restored."), "Template Administration", FeedbackSeverity.Success);
+				if (warning != null) DialogService.Show(warning, "Retirement record status");
+				return true;
+			});
+			window.ShowDialog();
+		}
+		catch (Exception exception) { LogService.LogException("Retired templates could not be opened.", exception); DialogService.Show(exception.Message, "Retired Templates"); }
+		finally { _isOpen = false; }
+	}
+
+	private static async Task<bool> ReviewAsync(TemplateConfigDocument original, TemplateConfigDocument proposed, Window owner, string explanation, string action = "Save changes", string title = "Administration - Review template changes", System.Collections.Generic.IReadOnlyList<TemplateValueChange> changes = null)
+	{
+		if (original.IsWorkingLibrary) PortableWorkingLibrary.AssertWritable(original.WorkingDatabasePath);
+		var baseline = await CommonFunctions.ValidateConfigurationAsync(original.ReadConfig());
+		var report = await CommonFunctions.ValidateConfigurationAsync(proposed.ReadConfig());
+		var newErrors = report.Errors.Except(baseline.Errors).ToArray();
+		string findings = (newErrors.Length > 0 ? "Save blocked: new configuration errors must be resolved.\n" + string.Join("\n", newErrors) + "\n\n" : original.IsWorkingLibrary ? "These changes create a SQLite working revision. Production JSON is unchanged.\n\n" : "The previous config will be archived before saving.\n\n") + explanation + "\n\n" + report.CopyText;
+		return new TemplateSaveReviewWindow(owner, changes ?? TemplateChangeReview.Compare(original, proposed), findings, newErrors.Length == 0, action, title).ShowDialog() == true;
+	}
+
+	private static async Task OpenAsync(DisplayTemplate target)
+	{
+		if (_isOpen) return;
+		_isOpen = true;
+		try
+		{
+			AddinConfiguration.ReloadUserSettingsIfMissing();
+			if (!AddinConfiguration.HasValidTemplateConfigPath())
+				throw new InvalidOperationException("Choose a template config in Template Settings before creating or editing templates.");
+			string path = ConfiguredPath();
+			var document = await Task.Run(() => TemplateWorkingLibrary.Load(path));
+			var session = target == null ? null : new TemplateEditSession(document, target);
+			PortableWorkingLibrary.AssertWritable(document.WorkingDatabasePath);
+			var draft = session?.Draft ?? new TemplateCompositionViewModel(new TemplateCapture { Units = "map units" })
+			{
+				SourceLabel = path, CaptureFieldNames = string.Join(",", AddinConfiguration.Settings.TemplateCaptureFieldNames ?? TemplateDefaultFields.Initial())
+			};
+			draft.IsWorkingLibrary = document.IsWorkingLibrary;
+			draft.SourceLabel = document.WorkingDatabasePath ?? path;
+			var library = document.ReadConfig();
+			draft.SetExistingTemplateNames(library.SimpleTemplates.Select(item => item?.Name).Concat(library.GroupTemplates.Select(item => item?.Name)));
+			draft.SetTemplateTypes(library.SimpleTemplates.Where(item => item != null).Select(item => item.TemplateType)
+				.Concat(library.GroupTemplates.Where(item => item != null).Select(item => item.TemplateType)));
+			if (draft.Parts.Count > 0) draft.SchemaStatus = await TemplateAttributeSchemaService.LoadAsync(draft.Parts);
+			draft.MarkClean();
+			string savedMessage = null;
+			bool savedChanges = false;
+			var window = new TemplateCompositionWindow(draft, async model =>
+			{
+				if (!string.Equals(ConfiguredPath(), path, StringComparison.OrdinalIgnoreCase))
+					throw new IOException("The configured library changed while this window was open. Close the editor and reopen the template.");
+				TemplateConfigDocument edited;
+				if (session != null)
+				{
+					edited = session.Apply();
+				}
+				else
+				{
+					var built = model.Build();
+					edited = document.Fork();
+					edited.AppendGroup(built.Definitions, built.Group);
+				}
+				savedChanges = edited.HasChanges;
+				if (savedChanges)
+				{
+					if (!await ReviewAsync(document, edited, Application.Current.Windows.OfType<TemplateCompositionWindow>().FirstOrDefault() ?? FrameworkApplication.Current.MainWindow, session != null ? session.SharedChangesMessage() ?? "" : (model.IsFreeDraw ? "Free draw: captured coordinates are omitted. Spatial parts use the new placement sketch; attributes and internal associations are retained." : "Fixed geometry: captured shapes and relative positions are retained."))) return false;
+				}
+				await Task.Run(() => edited.Save((session == null ? "Create template: " : "Edit template: ") + model.Name));
+				savedMessage = TemplateWorkingLibrary.SavedMessage(edited, "Template saved.");
+				return true;
+			}) { Owner = FrameworkApplication.Current.MainWindow };
+			if (window.ShowDialog() == true)
+			{
+				EditorDockpaneViewModel.ReloadConfig();
+				DialogService.ShowToast(savedChanges ? savedMessage : "No changes were needed.", "Template Administration", FeedbackSeverity.Success);
+			}
+		}
+		catch (Exception exception)
+		{
+			LogService.LogException("Template administration failed.", exception);
+			DialogService.Show(exception.Message, "Template Administration");
+		}
+		finally { _isOpen = false; }
+	}
+}

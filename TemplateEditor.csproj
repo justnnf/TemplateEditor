@@ -18,18 +18,30 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <NoWarn>CA1416</NoWarn>
     <AddInName>TemplateEditor</AddInName>
+    <AddInPackageName>TemplateEditor</AddInPackageName>
     <AddInDescription>Template editor tools</AddInDescription>
     <AddInImage>Images\AddInDesktopMap.png</AddInImage>
     <AddInAuthor>J. Foltinek</AddInAuthor>
     <AddInCompany>FortisAlberta</AddInCompany>
-    <AddInVersion>3.4.4</AddInVersion>
+    <AddInVersion>3.4.28</AddInVersion>
     <ArcGISProReleaseVersion>3.5</ArcGISProReleaseVersion>
-    <ReleaseDirectory>$(MSBuildProjectDirectory)\Release\</ReleaseDirectory>
+    <ReleaseDirectory>$(MSBuildProjectDirectory)\Release\$(AddInEdition)\</ReleaseDirectory>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(AddInEdition)' == 'Administration'">
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <DefineConstants>$(DefineConstants);TEMPLATE_ADMINISTRATION</DefineConstants>
+    <AddInName>Template Administration</AddInName>
+    <AddInPackageName>TemplateAdministration</AddInPackageName>
+    <AddInDescription>Template editor and administration tools</AddInDescription>
   </PropertyGroup>
 
   <ItemGroup>
     <None Remove="Config.daml" />
 	<Compile Remove="TemplateEditor.Tests\**\*.cs" />
+    <Compile Remove="Tools\WorkingLibraryTool\**\*.cs" />
+    <Compile Remove="TemplateEditor\Administration\**\*.cs" Condition="'$(AddInEdition)' != 'Administration'" />
+    <Page Remove="TemplateEditor\Administration\**\*.xaml" Condition="'$(AddInEdition)' != 'Administration'" />
     <Content Remove="TemplateEditor\AllowedAssociationRules.json" />
     <None Update="TemplateEditor\AllowedAssociationRules.json">
       <CopyToOutputDirectory>Never</CopyToOutputDirectory>
@@ -64,6 +76,9 @@
   <ItemGroup>
     <PackageReference Include="Esri.ArcGISPro.Extensions30" Version="3.5.0.57366" ExcludeAssets="build" />
   </ItemGroup>
+  <ItemGroup Condition="'$(AddInEdition)' == 'Administration'">
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.34" />
+  </ItemGroup>
 
   <Import Project="Esri.ArcGISPro.Extensions.targets" Condition="Exists('Esri.ArcGISPro.Extensions.targets')" />
 
@@ -73,6 +88,15 @@
     <ArcGISAddInInstallFolder>$(registry:HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders@Personal)\ArcGIS\AddIns\ArcGISPro\</ArcGISAddInInstallFolder>
     <AutoDeployArcGISAddIn Condition="'$(AutoDeployArcGISAddIn)' == ''">true</AutoDeployArcGISAddIn>
   </PropertyGroup>
+
+  <Target Name="ValidateAddInEdition" BeforeTargets="PrepareForBuild">
+    <Error Condition="'$(AddInEdition)' != 'Editor' And '$(AddInEdition)' != 'Administration'" Text="AddInEdition must be Editor or Administration." />
+  </Target>
+
+  <Target Name="BuildBothEditions">
+    <MSBuild Projects="$(MSBuildProjectFullPath)" Targets="Restore;Build" Properties="AddInEdition=Editor;AutoDeployArcGISAddIn=false" />
+    <MSBuild Projects="$(MSBuildProjectFullPath)" Targets="Restore;Build" Properties="AddInEdition=Administration;AutoDeployArcGISAddIn=false" />
+  </Target>
 
   <Target Name="GenerateVersionedAssemblyAttributes" BeforeTargets="CoreCompile">
     <PropertyGroup>
@@ -96,7 +120,7 @@
   </Target>
 
   <Target Name="StampAddInPackageVersion" AfterTargets="PackageArcGISContents" Condition="'$(_ArcGISExtension)' != '' And Exists('$(_ArcGISPackageFile)')">
-    <Exec Command="powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\Tools\Set-AddInManifestVersion.ps1&quot; -PackagePath &quot;$(_ArcGISPackageFile)&quot; -Version &quot;$(AddInVersion)&quot;" />
+    <Exec Command="powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\Tools\Set-AddInManifestVersion.ps1&quot; -PackagePath &quot;$(_ArcGISPackageFile)&quot; -Version &quot;$(AddInVersion)&quot; -Edition &quot;$(AddInEdition)&quot;" />
   </Target>
 
   <!-- Resolve the GUID from DAML and replace the exact package ArcGIS Pro
@@ -130,7 +154,7 @@
        is the single version value used by the assembly, manifest, and filename. -->
   <Target Name="PublishArcGISAddIn" AfterTargets="StampAddInPackageVersion" Condition="'$(_ArcGISExtension)' != '' And Exists('$(_ArcGISPackageFile)')">
     <PropertyGroup>
-      <ReleaseAddInFileName>$(AssemblyName).ArcPro.$(ArcGISProReleaseVersion).v.$(AddInVersion)$(_ArcGISExtension)</ReleaseAddInFileName>
+      <ReleaseAddInFileName>$(AddInPackageName).ArcPro.$(ArcGISProReleaseVersion).v.$(AddInVersion)$(_ArcGISExtension)</ReleaseAddInFileName>
     </PropertyGroup>
     <MakeDir Directories="$(ReleaseDirectory)" />
     <Copy SourceFiles="$(_ArcGISPackageFile)" DestinationFiles="$(ReleaseDirectory)$(ReleaseAddInFileName)" SkipUnchangedFiles="true" />

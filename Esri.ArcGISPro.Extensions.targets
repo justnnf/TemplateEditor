@@ -2,7 +2,7 @@
 <Project>
   <PropertyGroup>
     <PackageType Condition="'$(PackageType)' == ''">Addin</PackageType>
-    <ZipIntermediatePath>$(IntermediateOutputPath)temp_archive\</ZipIntermediatePath>
+    <AddInPackageName Condition="'$(AddInPackageName)' == ''">$(AssemblyName)</AddInPackageName>
     <ArcGISAddInInstallFolder>$(UserProfile)\Documents\ArcGIS\AddIns\ArcGISPro\</ArcGISAddInInstallFolder>
     <_ArcGISExtension Condition="'$(PackageType)' == 'Addin' Or '$(PackageType)' == 'addin'">.esriAddinX</_ArcGISExtension>
     <_ArcGISExtension Condition="'$(PackageType)' == 'Configuration' Or '$(PackageType)' == 'configuration'">.proConfigX</_ArcGISExtension>
@@ -36,7 +36,8 @@
 
   <Target Name="PackageArcGISContents" AfterTargets="Build" Condition="'$(IsCrossTargetingBuild)' != 'true' And '$(_ArcGISExtension)' != ''">
     <PropertyGroup>
-      <_ArcGISPackageFile>$(TargetDir)$(AssemblyName)$(_ArcGISExtension)</_ArcGISPackageFile>
+      <ZipIntermediatePath>$(IntermediateOutputPath)temp_archive\</ZipIntermediatePath>
+      <_ArcGISPackageFile>$(TargetDir)$(AddInPackageName)$(_ArcGISExtension)</_ArcGISPackageFile>
     </PropertyGroup>
 
     <ItemGroup>
@@ -56,7 +57,7 @@
 
   <Target Name="CleanArcGISContents" AfterTargets="Clean" Condition="'$(_ArcGISExtension)' != ''">
     <PropertyGroup>
-      <_ArcGISPackageFile>$(TargetDir)$(AssemblyName)$(_ArcGISExtension)</_ArcGISPackageFile>
+      <_ArcGISPackageFile>$(TargetDir)$(AddInPackageName)$(_ArcGISExtension)</_ArcGISPackageFile>
     </PropertyGroup>
 
     <Delete Files="$(_ArcGISPackageFile)" />

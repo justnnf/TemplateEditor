@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+ <PropertyGroup>
+  <OutputType>Exe</OutputType><TargetFramework>net8.0-windows7.0</TargetFramework>
+  <AssemblyName>TemplateEditor.WorkingLibraryTool</AssemblyName><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
+  <RuntimeIdentifier>win-x64</RuntimeIdentifier><AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
+ </PropertyGroup>
+ <ItemGroup><ProjectReference Include="..\..\TemplateEditor.csproj" AdditionalProperties="AddInEdition=Administration;AutoDeployArcGISAddIn=false"/></ItemGroup>
+</Project>

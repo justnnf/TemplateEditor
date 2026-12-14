@@ -10,6 +10,8 @@ public class GroupTemplate
 
 	public string TemplateType { get; set; }
 
+	public string Status { get; set; } = "Active";
+
 	public List<SimpleTemplateReference> SimpleTemplates { get; set; }
 
 	public List<AssociationObject> Associations { get; set; }

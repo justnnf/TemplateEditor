@@ -17,10 +17,11 @@ public sealed class TemplateBrowseNode : INotifyPropertyChanged
 	public string DescriptionText => Template?.Description ?? string.Empty;
 	public string PathKey { get; }
 	public DisplayTemplate Template { get; }
-	public ImageSource Icon => TemplateBrowseIcons.ForNode(IsFolder, IsExpanded, Template?.HasChildTemplates == true);
+	public string IconKey => IsFolder ? (IsExpanded ? "FolderOpenState16" : "Folder16") : Template?.PlacementIconKey;
+	public ImageSource Icon => TemplateBrowseIcons.ForNode(IsFolder, IsExpanded, Template);
 	public List<TemplateBrowseNode> Children { get; } = new();
 	public string Details => IsFolder ? $"{Label} {CountText}" :
-		string.IsNullOrWhiteSpace(DescriptionText) ? Title : $"{Title}{Environment.NewLine}{DescriptionText}";
+		Template?.FullDetails ?? Title;
 	public bool IsFolder => Template == null;
 	public int TemplateCount { get; set; }
 	public string CountText => IsFolder ? $"({TemplateCount:N0})" : string.Empty;
@@ -34,6 +35,7 @@ public sealed class TemplateBrowseNode : INotifyPropertyChanged
 			_isExpanded = value;
 			PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsExpanded)));
 			PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Icon)));
+			PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IconKey)));
 			_expansionChanged?.Invoke(this, value);
 		}
 	}
@@ -65,10 +67,10 @@ public sealed class TemplateBrowseNode : INotifyPropertyChanged
 
 internal static class TemplateBrowseIcons
 {
-	public static ImageSource ForNode(bool isFolder, bool expanded, bool hasParts)
+	public static ImageSource ForNode(bool isFolder, bool expanded, DisplayTemplate template)
 	{
 		string key = isFolder ? (expanded ? "FolderOpenState16" : "Folder16")
-			: (hasParts ? "EditingTemplateNewGroup16" : "EditingOrganizeTemplates16");
+			: TemplatePlacementKinds.IconKey(template?.PlacementKind ?? TemplatePlacementKind.Unknown, template?.HasChildTemplates == true);
 		return Application.Current?.TryFindResource(key) as ImageSource;
 	}
 }

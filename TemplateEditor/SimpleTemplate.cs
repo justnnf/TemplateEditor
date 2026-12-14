@@ -10,6 +10,8 @@ public class SimpleTemplate
 
 	public string TemplateType { get; set; }
 
+	public string Status { get; set; } = "Active";
+
 	public string GroupLayer { get; set; }
 
 	public string SubtypeLayer { get; set; }

@@ -3,7 +3,10 @@ param(
     [string]$PackagePath,
 
     [Parameter(Mandatory = $true)]
-    [string]$Version
+    [string]$Version,
+
+    [ValidateSet('Editor', 'Administration')]
+    [string]$Edition = 'Editor'
 )
 
 Add-Type -AssemblyName System.IO.Compression
@@ -25,6 +28,11 @@ try {
     }
 
     $manifest.ArcGIS.AddInInfo.version = $Version
+    if ($Edition -eq 'Administration') {
+        $manifest.ArcGIS.AddInInfo.Name = 'Template Administration'
+        $manifest.ArcGIS.AddInInfo.Description = 'Template editor and administration tools'
+
+    }
     $entry.Delete()
 
     $updatedEntry = $archive.CreateEntry('Config.daml')

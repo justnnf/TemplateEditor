@@ -10,3 +10,4 @@ using System.Runtime.Versioning;
 [assembly: TargetPlatform("Windows10.0")]
 [assembly: SupportedOSPlatform("Windows10.0")]
 [assembly: InternalsVisibleTo("TemplateEditor.Tests")]
+[assembly: InternalsVisibleTo("TemplateEditor.WorkingLibraryTool")]

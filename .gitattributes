@@ -3,6 +3,9 @@
 ###############################################################################
 * text=auto
 
+# Preserve the original authoring inputs and JSON fixture bytes exactly.
+/TemplateCreationSupportingFiles/* -text
+
 ###############################################################################
 # Set default behavior for command prompt diff.
 #

@@ -16,6 +16,7 @@
 - Follow existing MVVM patterns.
 - Avoid unnecessary external UI dependencies.
 - Keep GIS interfaces compact and data-dense.
+- Use ordinary hyphens and words in UI text. Avoid en dashes, em dashes, and arrow font glyphs.
 - Maintain keyboard navigation and accessibility.
 - Do not replace existing business logic during UI redesign.
 - Follow ArcGIS Pro UI/MCT threading requirements.

@@ -69,7 +69,7 @@ internal static class AssetSearchMapPanel
 		{
 			if (AddinConfiguration.Settings?.FloatFindAssetInMap != true)
 			{
-				DialogService.ShowToast("Set Find Asset location to Floating in map under Settings → Find Asset.",
+				DialogService.ShowToast("Set Find Asset location to Floating in map under Settings / Find Asset.",
 					"Find Asset", FeedbackSeverity.Info);
 				return;
 			}

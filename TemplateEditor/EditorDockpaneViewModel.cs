@@ -16,6 +16,13 @@ internal class EditorDockpaneViewModel : DockPane
 
 	internal const string ReadyPlacementStatus = "Ready. Select a template to place.";
 
+	private string _publicationFilter = "All statuses";
+#if TEMPLATE_ADMINISTRATION
+	private string _lifecycleFilter = "All states";
+	public string[] LifecycleFilters { get; } = new[] { "All states", "Published", "Working", "Retired" };
+	public string LifecycleFilter { get => _lifecycleFilter; set { if (_lifecycleFilter == value) return; _lifecycleFilter = value; DeactivateTemplate(); FilterTemplates(); NotifyPropertyChanged(() => LifecycleFilter); } }
+#endif
+
 	private List<DisplayTemplate> _simpleTemplates;
 
 	private List<DisplayTemplate> _groupTemplates;
@@ -93,6 +100,9 @@ internal class EditorDockpaneViewModel : DockPane
 	public string SelectedTemplateStatus => (SelectedTemplate == null) ? "No template selected" : ("Selected: " + SelectedTemplate.DisplayName);
 
 	public string PlacementStatus => _placementStatus;
+#if TEMPLATE_ADMINISTRATION
+	public string AdministrationStatus => Administration.TemplateWorkingLibrary.StatusLabel;
+#endif
 
 	public string ConfigurationHealthStatus
 	{
@@ -178,6 +188,9 @@ internal class EditorDockpaneViewModel : DockPane
 
 	private void NotifyFooterStatus()
 	{
+#if TEMPLATE_ADMINISTRATION
+		NotifyPropertyChanged(() => AdministrationStatus);
+#endif
 		NotifyPropertyChanged<string>((Expression<Func<string>>)(() => FooterAttentionStatus));
 		NotifyPropertyChanged<string>((Expression<Func<string>>)(() => FooterDetailsStatus));
 	}
@@ -325,6 +338,13 @@ internal class EditorDockpaneViewModel : DockPane
 
 	private void SelectTemplate(DisplayTemplate template, bool resetMirrorMode = true, bool activateTemplate = true)
 	{
+		if (template?.IsRetired == true)
+		{
+			_activationVersion++; _selectedTemplate = template;
+			AddinConfiguration.ClearSelectedTemplate(resetMirrorMode: true);
+			ToolReactivationService.ActivateSelectTool(); NotifyTemplateCardSelection(); NotifyFooterStatus();
+			SetPlacementStatusCore("Retired template. Use Restore Template from its context menu before placing."); return;
+		}
 		if (object.Equals(_selectedTemplate, template))
 		{
 			if (activateTemplate && template != null)
@@ -375,7 +395,7 @@ internal class EditorDockpaneViewModel : DockPane
 	{
 		try
 		{
-			if (selectedTemplate == null || AddinConfiguration.SelectedTemplate == null)
+			if (selectedTemplate == null || !selectedTemplate.CanPlace || AddinConfiguration.SelectedTemplate == null)
 			{
 				return;
 			}
@@ -500,13 +520,13 @@ internal class EditorDockpaneViewModel : DockPane
 			InitializeEmptyTemplateLists();
 			SetPlacementStatusCore("Choose a valid template configuration to begin.");
 			LogService.LogException("Template editor dockpane could not load templates during initialization.", ex);
-			DialogService.ShowAsync("Template configuration could not be loaded.\n\n" + ex.Message, "Template Editor");
+			if (AddinConfiguration.HasValidTemplateConfigPath()) StartupNoticeService.LoadFailed(); else StartupNoticeService.MissingConfig();
 		}
 	}
 
 	private void ActivateContinuousPlacement(object parameter)
 	{
-		if (parameter is DisplayTemplate template)
+		if (parameter is DisplayTemplate { CanPlace: true } template)
 		{
 			SetContinuousPlacementMode(enabled: true);
 			SelectTemplate(template);
@@ -515,7 +535,7 @@ internal class EditorDockpaneViewModel : DockPane
 
 	private void ActivateMirrorPlacement(object parameter)
 	{
-		if (!(parameter is Tuple<DisplayTemplate, PlacementMirrorMode> { Item1: not null } tuple))
+		if (!(parameter is Tuple<DisplayTemplate, PlacementMirrorMode> { Item1: { CanPlace: true } } tuple))
 		{
 			return;
 		}
@@ -546,7 +566,7 @@ internal class EditorDockpaneViewModel : DockPane
 
 	private async Task PlaceWithOverridesAsync(object parameter)
 	{
-		if (!(parameter is DisplayTemplate template))
+		if (!(parameter is DisplayTemplate { CanPlace: true } template))
 		{
 			return;
 		}
@@ -579,7 +599,7 @@ internal class EditorDockpaneViewModel : DockPane
 
 	private async Task PlaceAtOffsetAsync(object parameter)
 	{
-		if (parameter is DisplayTemplate template)
+		if (parameter is DisplayTemplate { CanPlace: true } template)
 		{
 			if (!GeometryTypeHelper.IsPoint(await CommonFunctions.GetTemplateGeometryTypeAsync(template)))
 			{
@@ -614,7 +634,7 @@ internal class EditorDockpaneViewModel : DockPane
 		DisplayTemplate childRow = parameter as DisplayTemplate;
 		if (childRow != null && childRow.IsGroupChild && !string.IsNullOrWhiteSpace(childRow.ParentTemplateName))
 		{
-			DisplayTemplate displayTemplate = _groupTemplates?.FirstOrDefault((DisplayTemplate template) => string.Equals(template.Name, childRow.ParentTemplateName, StringComparison.OrdinalIgnoreCase));
+			DisplayTemplate displayTemplate = _groupTemplates?.FirstOrDefault((DisplayTemplate template) => childRow.IsChildOf(template));
 			if (displayTemplate != null)
 			{
 				SelectTemplate(childRow, !_isApplyingMirrorPlacementSelection);
@@ -632,7 +652,7 @@ internal class EditorDockpaneViewModel : DockPane
 		if (!displayTemplate.IsExpanded)
 		{
 			DisplayTemplate selectedTemplate = _selectedTemplate;
-			if (selectedTemplate != null && selectedTemplate.IsGroupChild && string.Equals(_selectedTemplate.ParentTemplateName, displayTemplate.Name, StringComparison.OrdinalIgnoreCase))
+			if (selectedTemplate?.IsChildOf(displayTemplate) == true)
 			{
 				SelectTemplate(displayTemplate, resetMirrorMode: false, activateTemplate: false);
 			}
@@ -667,9 +687,13 @@ internal class EditorDockpaneViewModel : DockPane
 	{
 		try
 		{
-			string selectedTemplateName = SelectedTemplate?.Name;
+			var previous = SelectedTemplate;
 			LoadTemplatesFromConfig();
-			SelectTemplate(Templates.FirstOrDefault((DisplayTemplate template) => string.Equals(template.Name, selectedTemplateName, StringComparison.OrdinalIgnoreCase)), resetMirrorMode: false, activateTemplate: false);
+			DisplayTemplate selected = previous != null && _allTemplatesByKey.TryGetValue(previous.UniqueKey, out var match) ? match : null;
+			if (selected == null && !string.IsNullOrEmpty(previous?.LibraryTemplateId))
+				selected = _allTemplatesByKey.Values.FirstOrDefault(item => item.LibraryTemplateId == previous.LibraryTemplateId && item.IsGroupChild == previous.IsGroupChild && (!item.IsGroupChild || item.FeatureId == previous.FeatureId && item.ParentLibraryTemplateId == previous.ParentLibraryTemplateId));
+			if (selected != null && !(_showTypeView ? BrowseTreeContains(_browseTreeRoots, selected.UniqueKey) : Templates.Any(item => item.UniqueKey == selected.UniqueKey))) selected = null;
+			SelectTemplate(selected, resetMirrorMode: false, activateTemplate: false);
 		}
 		catch (Exception ex)
 		{
@@ -704,6 +728,7 @@ internal class EditorDockpaneViewModel : DockPane
 		// templates that are only children of groups. The dockpane keeps separate
 		// lists so the tabs can show the user the right level of detail.
 		TemplateConfig templateConfig = AddinConfiguration.ReloadTemplates();
+		_publicationFilter = AddinConfiguration.Settings?.TemplateStatusFilter ?? "All statuses";
 		TemplateConfig templateConfig2 = templateConfig;
 		if (templateConfig2.SimpleTemplates == null)
 		{
@@ -730,6 +755,9 @@ internal class EditorDockpaneViewModel : DockPane
 						   select CreateDisplayTemplate(n) into n
 						   orderby n.Name
 						   select n).ToList();
+#if TEMPLATE_ADMINISTRATION
+		ApplyLifecycleCatalog(templateConfig);
+#endif
 		// "All" intentionally includes group templates plus only standalone simple
 		// templates. Group child parts remain accessible through their parent group.
 		_allTemplates = (from n in _simpleTemplates.Concat(_groupTemplates)
@@ -744,10 +772,101 @@ internal class EditorDockpaneViewModel : DockPane
 			_showAllTemplates = true;
 		}
 		FilterTemplates();
+		_ = RefreshPlacementKindsAsync(templateConfig);
+	}
+
+#if TEMPLATE_ADMINISTRATION
+	private void ApplyLifecycleCatalog(TemplateConfig config)
+	{
+		var catalog = config.BrowseCatalog;
+		void Apply(DisplayTemplate display, string pointer)
+		{
+			if (catalog?.Current.TryGetValue(pointer, out var state) == true) { display.LibraryTemplateId = state.TemplateId; display.LibraryStatus = state.Status; display.LibraryStatusDetail = state.Detail; }
+			else { display.LibraryStatus = "Unavailable"; display.LibraryStatusDetail = "Lifecycle status could not be loaded. Reload Templates to retry."; }
+		}
+		foreach (var display in _simpleTemplates) Apply(display, "/SimpleTemplates/" + config.SimpleTemplates.FindIndex(item => item.Name == display.Name));
+		var resolved = TemplateCache.ResolveGroupParts(config.SimpleTemplates, config.GroupTemplates);
+		foreach (var display in _groupTemplates)
+		{
+			int group = config.GroupTemplates.FindIndex(item => item.Name == display.Name); Apply(display, "/GroupTemplates/" + group);
+			foreach (var child in display.ChildTemplates)
+			{
+				child.ParentLibraryTemplateId = display.LibraryTemplateId;
+				var reference = config.GroupTemplates[group].SimpleTemplates.First(item => item.FeatureId == child.FeatureId);
+				if (!resolved.TryGetValue(reference, out var definition)) continue;
+				if (catalog?.Current.TryGetValue("/SimpleTemplates/" + config.SimpleTemplates.IndexOf(definition), out var state) == true)
+				{ child.LibraryTemplateId = state.TemplateId; child.LibraryStatus = state.Status; child.LibraryStatusDetail = state.Detail; }
+			}
+		}
+		foreach (var retired in catalog?.Retired ?? Array.Empty<DisplayTemplate>())
+			if (retired.HasChildTemplates) _groupTemplates.Add(retired); else _simpleTemplates.Add(retired);
+	}
+#endif
+
+	private int _placementGeneration;
+	private async Task RefreshPlacementKindsAsync(TemplateConfig config)
+	{
+		int generation = ++_placementGeneration;
+		try
+		{
+			// SDK 3.5 FeatureClassDefinition.GetShapeType requires the MCT:
+			// https://pro.arcgis.com/en/pro-app/3.5/sdk/api-reference/topic7027.html
+			var kinds = await ArcGIS.Desktop.Framework.Threading.Tasks.QueuedTask.Run(() =>
+			{
+				var result = new Dictionary<SimpleTemplate, TemplatePlacementKind>();
+				foreach (var dataset in config.SimpleTemplates.Where(item => item != null).GroupBy(item => (item.GroupLayer, item.SubtypeLayer)))
+				{
+					var definition = dataset.First();
+					TemplatePlacementKind? mapKind = null;
+					try
+					{
+						var layer = MapMemberLookupService.GetFeatureLayerByName(definition.SubtypeLayer, definition.GroupLayer);
+						if (layer != null)
+						{
+							using var featureClass = layer.GetFeatureClass();
+							using var schema = featureClass?.GetDefinition();
+							mapKind = schema?.GetShapeType() switch
+							{
+								GeometryType.Point or GeometryType.Multipoint => TemplatePlacementKind.Point,
+								GeometryType.Polyline => TemplatePlacementKind.Line,
+								GeometryType.Polygon => TemplatePlacementKind.Polygon,
+								_ => TemplatePlacementKind.Unknown
+							};
+						}
+						else if (MapMemberLookupService.GetTableByName(definition.SubtypeLayer, definition.GroupLayer) != null) mapKind = TemplatePlacementKind.Table;
+					}
+					catch { /* An unavailable dataset keeps the detached classification. */ }
+					foreach (var item in dataset) result[item] = item.Geometry?.Count > 0 && mapKind != TemplatePlacementKind.Table ? TemplatePlacementKind.Polygon : mapKind ?? TemplatePlacementKinds.ForDefinition(item);
+				}
+				return result;
+			});
+			if (generation != _placementGeneration) return;
+			var resolved = TemplateCache.ResolveGroupParts(config.SimpleTemplates, config.GroupTemplates);
+			foreach (var display in _simpleTemplates.Where(item => !item.IsRetired))
+			{
+				var definition = config.SimpleTemplates.FirstOrDefault(item => item?.Name == display.Name);
+				if (definition != null) display.PlacementKind = kinds[definition];
+			}
+			foreach (var display in _groupTemplates.Where(item => !item.IsRetired))
+			{
+				var group = config.GroupTemplates.First(item => item.Name == display.Name);
+				foreach (var child in display.ChildTemplates)
+				{
+					var reference = group.SimpleTemplates.First(item => item.FeatureId == child.FeatureId);
+					resolved.TryGetValue(reference, out var definition);
+					child.PlacementKind = TemplatePlacementKinds.ForReference(reference, definition, item => item != null && kinds.TryGetValue(item, out var kind) ? kind : TemplatePlacementKind.Unknown);
+				}
+				display.PlacementKind = TemplatePlacementKinds.Combine(display.ChildTemplates.Select(child => child.PlacementKind));
+			}
+			_allTemplatesByKey = BuildAllTemplatesByKey(_simpleTemplates, _groupTemplates);
+			BuildFavouriteAndRecentLists(); FilterTemplates();
+		}
+		catch { /* Icon metadata never blocks loading or placement. */ }
 	}
 
 	private void InitializeEmptyTemplateLists()
 	{
+		_placementGeneration++;
 		_simpleTemplates = new List<DisplayTemplate>();
 		_groupTemplates = new List<DisplayTemplate>();
 		_allTemplates = new List<DisplayTemplate>();
@@ -767,6 +886,8 @@ internal class EditorDockpaneViewModel : DockPane
 	{
 		return new DisplayTemplate
 		{
+			PlacementKind = TemplatePlacementKinds.ForDefinition(simpleTemplate),
+			Status = simpleTemplate.Status,
 			Name = simpleTemplate.Name,
 			TemplateType = simpleTemplate.TemplateType,
 			Description = simpleTemplate.Description
@@ -777,10 +898,12 @@ internal class EditorDockpaneViewModel : DockPane
 	{
 		return new DisplayTemplate
 		{
+			Status = groupTemplate.Status,
 			Name = groupTemplate.Name,
 			TemplateType = groupTemplate.TemplateType,
 			Description = groupTemplate.Description,
-			ChildTemplates = CreateChildTemplates(groupTemplate)
+			ChildTemplates = CreateChildTemplates(groupTemplate),
+			PlacementKind = TemplatePlacementKinds.Combine((groupTemplate.SimpleTemplates ?? new()).Select(reference => TemplatePlacementKinds.ForReference(reference, TemplateCache.GetSimpleTemplate(reference))))
 		};
 	}
 
@@ -791,6 +914,8 @@ internal class EditorDockpaneViewModel : DockPane
 				SimpleTemplate value = TemplateCache.GetSimpleTemplate(templateReference);
 				return new DisplayTemplateChild
 				{
+					PlacementKind = TemplatePlacementKinds.ForReference(templateReference, value),
+					Status = value?.Status,
 					Name = templateReference.Name,
 					FeatureId = templateReference.FeatureId,
 					ParentTemplateName = groupTemplate.Name,
@@ -806,6 +931,10 @@ internal class EditorDockpaneViewModel : DockPane
 	private void FilterTemplates()
 	{
 		IEnumerable<DisplayTemplate> enumerable = GetCurrentViewTemplates();
+		if (_publicationFilter != "All statuses") enumerable = enumerable.Where(item => item.PublicationStatus == _publicationFilter);
+#if TEMPLATE_ADMINISTRATION
+		if (_lifecycleFilter != "All states") enumerable = enumerable.Where(item => item.LibraryStateCaption == _lifecycleFilter);
+#endif
 		string[] searchTerms = GetSearchTerms(_searchText);
 		if (searchTerms.Length != 0)
 		{
@@ -878,8 +1007,8 @@ internal class EditorDockpaneViewModel : DockPane
 			foreach (DisplayTemplateChild child in template.ChildTemplates ?? Enumerable.Empty<DisplayTemplateChild>())
 			{
 				if (searchTerms.Count > 0 && !MatchesSearchTerms(template, searchTerms) && !MatchesChildSearchTerms(template, child, searchTerms)) continue;
-				DisplayTemplate part = new() { Name = child.Name, TemplateType = child.TemplateType, Description = child.Description,
-					IsGroupChild = true, ParentTemplateName = template.Name, FeatureId = child.FeatureId, SketchType = child.SketchType };
+				DisplayTemplate part = new() { Status = child.Status, LibraryTemplateId = child.LibraryTemplateId, LibraryStatus = child.LibraryStatus, LibraryStatusDetail = child.LibraryStatusDetail, RetirementId = child.RetirementId, PlacementKind = child.PlacementKind, Name = child.Name, TemplateType = child.TemplateType, Description = child.Description,
+					IsGroupChild = true, ParentTemplateName = template.Name, ParentLibraryTemplateId = template.LibraryTemplateId, FeatureId = child.FeatureId, SketchType = child.SketchType };
 				templateNode.Children.Add(new TemplateBrowseNode(part.DisplayName, "part:" + part.UniqueKey, part, false,
 					string.Equals(part.UniqueKey, _selectedTemplate?.UniqueKey, StringComparison.OrdinalIgnoreCase), null));
 			}
@@ -919,7 +1048,7 @@ internal class EditorDockpaneViewModel : DockPane
 	private void ExpandSelectedBrowsePath(DisplayTemplate template)
 	{
 		if (template?.IsGroupChild == true)
-			template = _groupTemplates?.FirstOrDefault(parent => string.Equals(parent.Name, template.ParentTemplateName, StringComparison.OrdinalIgnoreCase));
+			template = _groupTemplates?.FirstOrDefault(parent => template.IsChildOf(parent));
 		if (template == null) return;
 		string path = "type:";
 		foreach (string segment in GetTypeSegments(template))
@@ -955,7 +1084,7 @@ internal class EditorDockpaneViewModel : DockPane
 		if (template?.IsGroupChild == true && !string.IsNullOrWhiteSpace(template.ParentTemplateName))
 		{
 			DisplayTemplate parent = _groupTemplates?.FirstOrDefault(item =>
-				string.Equals(item.Name, template.ParentTemplateName, StringComparison.OrdinalIgnoreCase));
+				template.IsChildOf(item));
 			if (parent != null) template = parent;
 		}
 		return string.IsNullOrWhiteSpace(template?.TemplateType) ? "Other" : template.TemplateType.Trim();
@@ -1046,6 +1175,12 @@ internal class EditorDockpaneViewModel : DockPane
 			viewModel.NotifyPropertyChanged<string>((Expression<Func<string>>)(() => viewModel.PlacementOptionsStatus));
 			viewModel.NotifyPropertyChanged<string>((Expression<Func<string>>)(() => viewModel.ConfigurationHealthStatus));
 			viewModel.NotifyFooterStatus();
+			string filter = AddinConfiguration.Settings?.TemplateStatusFilter ?? "All statuses";
+			if (viewModel._publicationFilter != filter)
+			{
+				viewModel._publicationFilter = filter;
+				viewModel.DeactivateTemplate(); viewModel.FilterTemplates();
+			}
 		}
 	}
 
@@ -1136,11 +1271,13 @@ internal class EditorDockpaneViewModel : DockPane
 			{
 				DisplayTemplate displayTemplate = new DisplayTemplate
 				{
+					Status = item3.Status, PlacementKind = item3.PlacementKind,
+					LibraryTemplateId = item3.LibraryTemplateId, LibraryStatus = item3.LibraryStatus, LibraryStatusDetail = item3.LibraryStatusDetail, RetirementId = item3.RetirementId,
 					Name = item3.Name,
 					TemplateType = item3.TemplateType,
 					Description = item3.Description,
 					IsGroupChild = true,
-					ParentTemplateName = item3.ParentTemplateName,
+					ParentTemplateName = item3.ParentTemplateName, ParentLibraryTemplateId = item3.ParentLibraryTemplateId,
 					FeatureId = item3.FeatureId,
 					SketchType = item3.SketchType
 				};
@@ -1168,12 +1305,14 @@ internal class EditorDockpaneViewModel : DockPane
 	{
 		return new DisplayTemplate
 		{
+			Status = template.Status, PlacementKind = template.PlacementKind,
+			LibraryTemplateId = template.LibraryTemplateId, LibraryStatus = template.LibraryStatus, LibraryStatusDetail = template.LibraryStatusDetail, RetirementId = template.RetirementId,
 			Name = template.Name,
 			TemplateType = template.TemplateType,
 			Description = template.Description,
 			IsGroupChild = template.IsGroupChild,
 			IsFlatListItem = template.IsGroupChild,
-			ParentTemplateName = template.ParentTemplateName,
+			ParentTemplateName = template.ParentTemplateName, ParentLibraryTemplateId = template.ParentLibraryTemplateId,
 			FeatureId = template.FeatureId,
 			SketchType = template.SketchType,
 			ChildTemplates = ((template.ChildTemplates == null) ? new List<DisplayTemplateChild>() : new List<DisplayTemplateChild>(template.ChildTemplates))
@@ -1211,11 +1350,13 @@ internal class EditorDockpaneViewModel : DockPane
 					continue;
 				yield return new DisplayTemplate
 				{
+					Status = childTemplate.Status, PlacementKind = childTemplate.PlacementKind,
+					LibraryTemplateId = childTemplate.LibraryTemplateId, LibraryStatus = childTemplate.LibraryStatus, LibraryStatusDetail = childTemplate.LibraryStatusDetail, RetirementId = childTemplate.RetirementId,
 					Name = childTemplate.Name,
 					TemplateType = childTemplate.TemplateType,
 					Description = childTemplate.Description,
 					IsGroupChild = true,
-					ParentTemplateName = template.Name,
+					ParentTemplateName = template.Name, ParentLibraryTemplateId = template.LibraryTemplateId,
 					FeatureId = childTemplate.FeatureId,
 					SketchType = childTemplate.SketchType,
 					IsTypeGroupItem = _showTypeView
@@ -1246,7 +1387,7 @@ internal class EditorDockpaneViewModel : DockPane
 	{
 		if (FrameworkApplication.DockPaneManager.Find("TemplateEditor_EditorDockpaneV2") is EditorDockpaneViewModel pane)
 		{
-			return pane.ApplySort(pane._allTemplates ?? new List<DisplayTemplate>()).ToList();
+			return pane.ApplySort((pane._allTemplates ?? new List<DisplayTemplate>()).Where(item => item.CanPlace)).ToList();
 		}
 		return Array.Empty<DisplayTemplate>();
 	}

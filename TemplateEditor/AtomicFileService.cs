@@ -22,6 +22,11 @@ internal static class AtomicFileService
 
 	public static void WriteAllText(string path, string contents)
 	{
+		WriteAllBytes(path, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(contents ?? string.Empty));
+	}
+
+	public static void WriteAllBytes(string path, byte[] contents, bool overwrite = true)
+	{
 		string fullPath = Path.GetFullPath(path);
 		string directoryName = Path.GetDirectoryName(fullPath);
 		if (string.IsNullOrWhiteSpace(directoryName))
@@ -34,8 +39,8 @@ internal static class AtomicFileService
 		string text = Path.Combine(directoryName, Path.GetRandomFileName());
 		try
 		{
-			File.WriteAllText(text, contents ?? string.Empty, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-			File.Move(text, fullPath, overwrite: true);
+			File.WriteAllBytes(text, contents);
+			File.Move(text, fullPath, overwrite);
 		}
 		finally
 		{

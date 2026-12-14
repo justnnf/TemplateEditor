@@ -141,6 +141,7 @@ public class EditorDockpaneView : UserControl
 		AddinConfiguration.SettingsChanged -= OnSettingsChanged;
 		AddinConfiguration.SettingsChanged += OnSettingsChanged;
 		UpdateTypeViewLayout();
+		EditorDockpaneViewModel.RefreshSettingsStatus();
 	}
 
 	private void OnUnloaded(object sender, RoutedEventArgs e)
@@ -150,15 +151,12 @@ public class EditorDockpaneView : UserControl
 
 	private void OnSettingsChanged()
 	{
+		EditorDockpaneViewModel.RefreshSettingsStatus();
 		bool isCompactLayout = IsCompactLayout;
 		bool isSidebarLayout = IsSidebarLayout;
 		if (isCompactLayout != _lastCompactLayout || isSidebarLayout != _lastSidebarLayout)
 		{
 			((DispatcherObject)this).Dispatcher.BeginInvoke((Delegate)new Action(InitializeComponent), (DispatcherPriority)3, Array.Empty<object>());
-		}
-		else
-		{
-			EditorDockpaneViewModel.RefreshSettingsStatus();
 		}
 	}
 
@@ -178,6 +176,19 @@ public class EditorDockpaneView : UserControl
 		{
 			Height = GridLength.Auto
 		});
+#if TEMPLATE_ADMINISTRATION
+		var adminIndicator = new Administration.AdministrationIndicator { Margin = new Thickness(0, 0, 0, 6) };
+		adminIndicator.SetBinding(Administration.AdministrationIndicator.StatusProperty, new Binding(nameof(EditorDockpaneViewModel.AdministrationStatus)));
+		var adminHeader = new StackPanel(); adminHeader.Children.Add(adminIndicator);
+		var lifecycleRow = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
+		var lifecycleFilter = new ComboBox { MinWidth = 110, Height = 24, VerticalContentAlignment = VerticalAlignment.Center, ToolTip = "Filter by working-library lifecycle status. All states includes retired templates." };
+		lifecycleFilter.SetBinding(ItemsControl.ItemsSourceProperty, new Binding(nameof(EditorDockpaneViewModel.LifecycleFilters)));
+		lifecycleFilter.SetBinding(Selector.SelectedItemProperty, new Binding(nameof(EditorDockpaneViewModel.LifecycleFilter)) { Mode = BindingMode.TwoWay });
+		AutomationProperties.SetName(lifecycleFilter, "Template lifecycle status filter");
+		lifecycleRow.Children.Add(new Label { Content = "_Library state", Target = lifecycleFilter, VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(0, 0, 8, 0) }); lifecycleRow.Children.Add(lifecycleFilter);
+		adminHeader.Children.Add(lifecycleRow); grid.Children.Add(adminHeader);
+		grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+#endif
 		Grid grid2 = new Grid
 		{
 			MinWidth = 0
@@ -488,6 +499,9 @@ public class EditorDockpaneView : UserControl
 		var panel = new StackPanel();
 		panel.Children.Add(tabsRow);
 		panel.Children.Add(searchFrame);
+#if TEMPLATE_ADMINISTRATION
+		Grid.SetRow(panel, 1);
+#endif
 		grid.Children.Add(panel);
 		return grid;
 		void UpdatePlaceholderVisibility()
@@ -530,7 +544,7 @@ public class EditorDockpaneView : UserControl
 		{
 			Source = this
 		});
-		var compact = new MenuItem { Header = "_Compact Layout", IsCheckable = true };
+		var compact = new MenuItem { Header = "_Compact Layout", Icon = CreateMenuIcon("GenericList16"), IsCheckable = true };
 		compact.Click += (_, _) =>
 		{
 			var settings = AddinConfiguration.Settings?.Clone() ?? new TemplateEditorSettings();
@@ -548,6 +562,29 @@ public class EditorDockpaneView : UserControl
 			EditorDockpaneViewModel.RunConfigurationValidationAsync(showReport: true), "Configuration validation failed.");
 		menu.Items.Add(reload);
 		menu.Items.Add(validate);
+#if TEMPLATE_ADMINISTRATION
+		var createTemplate = new MenuItem { Header = "_Create Template from Selection…", Icon = CreateMenuIcon("EditingOrganizeTemplates16") };
+		createTemplate.Click += (_, _) => TaskObservationService.Forget(Administration.TemplateAdministrationService.CreateAsync(), "Template capture failed.");
+		menu.Items.Add(createTemplate);
+		var retiredTemplates = new MenuItem { Header = "_Retired Templates…", Icon = CreateMenuIcon("GeodatabaseConnectionTime16") };
+		retiredTemplates.Click += (_, _) => TaskObservationService.Forget(Administration.TemplateAdministrationService.OpenRetiredAsync(), "Retired templates could not be opened.");
+		menu.Items.Add(retiredTemplates);
+		var manageCategories = new MenuItem { Header = "_Manage Templates...", Icon = CreateMenuIcon("Legend16") };
+		manageCategories.Click += (_, _) => TaskObservationService.Forget(Administration.TemplateAdministrationService.ManageCategoriesAsync(), "Category maintenance failed.");
+		menu.Items.Add(manageCategories);
+		var verifyWorking = new MenuItem { Header = "Verify _Working Library…", Icon = CreateMenuIcon("TaskValidate16") };
+		verifyWorking.Click += (_, _) => TaskObservationService.Forget(Administration.TemplateAdministrationService.VerifyWorkingLibraryAsync(), "Working-library verification failed.");
+		menu.Items.Add(verifyWorking);
+		var exportWorking = new MenuItem { Header = "Export _JSON Preview…", Icon = CreateMenuIcon("GenericExport16") };
+		exportWorking.Click += (_, _) => TaskObservationService.Forget(Administration.TemplateAdministrationService.ExportPreviewAsync(), "Working preview export failed.");
+		menu.Items.Add(exportWorking);
+		var workingLibrary = new MenuItem { Header = "W_orking Library…", Icon = CreateMenuIcon("Geodatabase16") };
+		workingLibrary.Click += (_, _) => TaskObservationService.Forget(Administration.TemplateAdministrationService.OpenWorkingLibraryAsync(), "Working library could not be opened.");
+		menu.Items.Add(workingLibrary);
+		var releases = new MenuItem { Header = "_Publish and Release History…", Icon = CreateMenuIcon("GenericHistory16") };
+		releases.Click += (_, _) => TaskObservationService.Forget(Administration.TemplateAdministrationService.OpenReleasesAsync(), "Template releases could not be opened.");
+		menu.Items.Add(releases);
+#endif
 		menu.Items.Add(new Separator());
 		menu.Items.Add(compact);
 		menu.Items.Add(new Separator());
@@ -599,6 +636,46 @@ public class EditorDockpaneView : UserControl
 		};
 		_placeAtOffsetMenuItem.Click += OnPlaceAtOffsetMenuItemClick;
 		_itemContextMenu = new ContextMenu();
+#if TEMPLATE_ADMINISTRATION
+		var editTemplate = new MenuItem { Header = "_Edit Template…", Icon = CreateMenuIcon("EditingAttributesWindowShow16") };
+		editTemplate.Click += (_, _) =>
+		{
+			var target = _contextMenuTarget;
+			if (target is { IsTypeHeader: false, IsRetired: false })
+				TaskObservationService.Forget(Administration.TemplateAdministrationService.EditAsync(target), "Template editing failed.");
+		};
+		_itemContextMenu.Items.Add(editTemplate);
+		_itemContextMenu.Opened += (_, _) => editTemplate.IsEnabled = _contextMenuTarget is { IsTypeHeader: false, IsRetired: false };
+		var restoreTemplate = new MenuItem { Header = "_Restore Template...", Icon = CreateMenuIcon("GenericHistory16") };
+		restoreTemplate.Click += (_, _) => { if (_contextMenuTarget is { IsRetired: true, IsGroupChild: false } target) TaskObservationService.Forget(Administration.TemplateAdministrationService.RestoreAsync(target), "Template restore failed."); };
+		_itemContextMenu.Opened += (_, _) => restoreTemplate.Visibility = _contextMenuTarget is { IsRetired: true, IsGroupChild: false } ? Visibility.Visible : Visibility.Collapsed;
+		_itemContextMenu.Items.Add(restoreTemplate);
+		var templateHistory = new MenuItem { Header = "View _History…", Icon = CreateMenuIcon("GenericHistory16") };
+		templateHistory.Click += (_, _) =>
+		{
+			if (_contextMenuTarget is { IsTypeHeader: false } target)
+				TaskObservationService.Forget(Administration.TemplateAdministrationService.ViewHistoryAsync(target), "Template history could not be opened.");
+		};
+		_itemContextMenu.Opened += (_, _) => templateHistory.IsEnabled = _contextMenuTarget is { IsTypeHeader: false };
+		_itemContextMenu.Items.Add(templateHistory);
+		var duplicateTemplate = new MenuItem { Header = "_Duplicate Template…", Icon = CreateMenuIcon("EditCopy16") };
+		duplicateTemplate.Click += (_, _) =>
+		{
+			if (_contextMenuTarget is { IsTypeHeader: false } target)
+				TaskObservationService.Forget(Administration.TemplateAdministrationService.DuplicateAsync(target), "Template duplication failed.");
+		};
+		_itemContextMenu.Opened += (_, _) => duplicateTemplate.IsEnabled = _contextMenuTarget is { IsTypeHeader: false, IsRetired: false };
+		_itemContextMenu.Items.Add(duplicateTemplate);
+		var retireTemplate = new MenuItem { Header = "_Retire Template…", Icon = CreateMenuIcon("GeodatabaseConnectionTime16") };
+		retireTemplate.Click += (_, _) =>
+		{
+			if (_contextMenuTarget is { IsTypeHeader: false, IsGroupChild: false, IsRetired: false } target)
+				TaskObservationService.Forget(Administration.TemplateAdministrationService.RetireAsync(target), "Template retirement failed.");
+		};
+		_itemContextMenu.Opened += (_, _) => retireTemplate.IsEnabled = _contextMenuTarget is { IsTypeHeader: false, IsGroupChild: false, IsRetired: false };
+		_itemContextMenu.Items.Add(retireTemplate);
+		_itemContextMenu.Items.Add(new Separator());
+#endif
 		_itemContextMenu.Items.Add(_continuousPlacementMenuItem);
 		_itemContextMenu.Items.Add(_stopContinuousPlacementMenuItem);
 		_itemContextMenu.Items.Add(_mirrorPlacementMenuItem);
@@ -750,7 +827,8 @@ public class EditorDockpaneView : UserControl
 		{
 			TreeView tree = sender as TreeView;
 			TreeViewItem treeRow = val as TreeViewItem;
-			_contextMenuTarget = (treeRow?.DataContext as TemplateBrowseNode)?.Template;
+			_contextMenuTarget = (treeRow?.DataContext as TemplateBrowseNode)?.Template
+				?? (e.CursorLeft < 0 ? (tree?.SelectedItem as TemplateBrowseNode)?.Template : null);
 			if (_contextMenuTarget == null) { e.Handled = true; return; }
 			_itemContextMenu.PlacementTarget = (UIElement)treeRow ?? tree;
 			UpdateTemplateListMenuItem(_contextMenuTarget);
@@ -791,6 +869,7 @@ public class EditorDockpaneView : UserControl
 
 	private void UpdateContinuousPlacementMenuItem()
 	{
+		_continuousPlacementMenuItem.IsEnabled = _contextMenuTarget?.CanPlace == true;
 		bool flag = AddinConfiguration.Settings?.EnableContinuousPlacementMode ?? false;
 		_continuousPlacementMenuItem.Header = (flag ? "Place Continuously (On)" : "Place Continuously");
 		_continuousPlacementMenuItem.IsChecked = flag;
@@ -799,6 +878,7 @@ public class EditorDockpaneView : UserControl
 
 	private void UpdateMirrorPlacementMenuItems()
 	{
+		_mirrorPlacementMenuItem.IsEnabled = _contextMenuTarget?.CanPlace == true;
 		PlacementMirrorMode placementMirrorMode = AddinConfiguration.PlacementMirrorMode;
 		_normalMirrorMenuItem.IsChecked = placementMirrorMode == PlacementMirrorMode.None;
 		_horizontalMirrorMenuItem.IsChecked = placementMirrorMode == PlacementMirrorMode.Horizontal;
@@ -808,7 +888,7 @@ public class EditorDockpaneView : UserControl
 
 	private void UpdatePlaceWithOverridesMenuItem()
 	{
-		_placeWithOverridesMenuItem.IsEnabled = _contextMenuTarget != null;
+		_placeWithOverridesMenuItem.IsEnabled = _contextMenuTarget?.CanPlace == true;
 		_placeWithOverridesMenuItem.ToolTip = AddinConfiguration.Settings?.EnableContinuousPlacementMode == true
 			? "Choose attribute overrides for each continuous placement of this template."
 			: "Choose attribute overrides for the next placement of this template.";
@@ -816,7 +896,7 @@ public class EditorDockpaneView : UserControl
 
 	private void UpdatePlaceAtOffsetMenuItem()
 	{
-		_placeAtOffsetMenuItem.IsEnabled = _contextMenuTarget != null;
+		_placeAtOffsetMenuItem.IsEnabled = _contextMenuTarget?.CanPlace == true;
 		_placeAtOffsetMenuItem.ToolTip = "Available for point templates. Click the insert point, then move around the distance ring to choose the offset direction. The original insert point remains the line split location.";
 	}
 
@@ -1066,6 +1146,28 @@ public class EditorDockpaneView : UserControl
 		});
 		frameworkElementFactory2.SetValue(DockPanel.DockProperty, Dock.Left);
 		frameworkElementFactory.AppendChild(frameworkElementFactory2);
+		var placementIcon = new FrameworkElementFactory(typeof(TemplatePlacementIcon));
+		placementIcon.SetValue(FrameworkElement.WidthProperty, 20.0);
+		placementIcon.SetValue(FrameworkElement.HeightProperty, 20.0);
+		placementIcon.SetValue(FrameworkElement.MarginProperty, new Thickness(0, 0, 6, 0));
+		placementIcon.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+		placementIcon.SetBinding(TemplatePlacementIcon.ContentsProperty, new Binding("PlacementContents"));
+		placementIcon.SetBinding(TemplatePlacementIcon.IsGroupProperty, new Binding("HasChildTemplates"));
+		placementIcon.SetBinding(FrameworkElement.ToolTipProperty, new Binding("PlacementCaption"));
+		frameworkElementFactory.AppendChild(placementIcon);
+		var lifecycleBadge = new FrameworkElementFactory(typeof(TemplateLifecycleBadge));
+
+		lifecycleBadge.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+		lifecycleBadge.SetValue(FrameworkElement.MarginProperty, new Thickness(6, 0, 0, 0));
+		lifecycleBadge.SetBinding(TemplateLifecycleBadge.StatusProperty, new Binding("LibraryStateCaption"));
+		lifecycleBadge.SetBinding(FrameworkElement.ToolTipProperty, new Binding("LibraryStatusDetail"));
+		var flags = new FrameworkElementFactory(typeof(StackPanel));
+		flags.SetValue(DockPanel.DockProperty, Dock.Right);
+		flags.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+		var publicationBadge = new FrameworkElementFactory(typeof(TemplateLifecycleBadge));
+		publicationBadge.SetBinding(TemplateLifecycleBadge.StatusProperty, new Binding("PublicationStatus"));
+		publicationBadge.SetBinding(FrameworkElement.ToolTipProperty, new Binding("PublicationStatusDetail"));
+		flags.AppendChild(publicationBadge); flags.AppendChild(lifecycleBadge); frameworkElementFactory.AppendChild(flags);
 		FrameworkElementFactory frameworkElementFactory3;
 		if (sidebar)
 		{

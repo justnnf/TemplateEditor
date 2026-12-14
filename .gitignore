@@ -370,3 +370,14 @@ FodyWeavers.xsd
 /Release/TemplateEditor.ArcPro.3.3.v.1.7.2.esriAddinX
 /Release/TemplateEditor.ArcPro.3.3.v.1.7.3.esriAddinX
 /Release/TemplateEditor.ArcPro.3.3.v.1.7.4.esriAddinX
+
+# Edition packages are generated. Explicitly stage only final release artifacts.
+/Release/*/*.esriAddinX
+
+# Working libraries, SQLite journals and local checkout metadata are user data.
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+*.portable.json
+*.publish.lock

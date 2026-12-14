@@ -6,9 +6,15 @@ namespace TemplateEditor;
 
 public class DisplayTemplate
 {
+	public TemplatePlacementKind PlacementKind { get; set; }
+
 	public string Name { get; set; }
 
 	public string TemplateType { get; set; }
+
+	public string Status { get; set; } = "Active";
+	public string PublicationStatus => TemplatePublicationStatus.Caption(Status);
+	public string PublicationStatusDetail => TemplatePublicationStatus.Detail(Status);
 
 	public string Description { get; set; }
 
@@ -40,6 +46,8 @@ public class DisplayTemplate
 
 	public string ParentTemplateName { get; set; }
 
+	public string ParentLibraryTemplateId { get; set; }
+
 	public int FeatureId { get; set; }
 
 	public string SketchType { get; set; }
@@ -48,7 +56,26 @@ public class DisplayTemplate
 
 	public string CardTitle => !HasChildTemplates && !IsGroupChild ? DisplayName?.Split('|')[0].Trim() : DisplayName;
 
-	public string FullDetails => string.Join(Environment.NewLine, new[] { DisplayName, TemplateType, Description }.Where(text => !string.IsNullOrWhiteSpace(text)));
+	public string PlacementIconKey => TemplatePlacementKinds.IconKey(PlacementKind, HasChildTemplates);
 
-	public string UniqueKey => IsTypeHeader ? $"type|{Name}" : (IsGroupChild && !string.IsNullOrEmpty(ParentTemplateName)) ? $"{ParentTemplateName}|{FeatureId}|{Name}" : (Name ?? string.Empty);
+	public TemplatePlacementContents PlacementContents => HasChildTemplates ? TemplatePlacementKinds.CombineContents(ChildTemplates.Select(child => child.PlacementKind)) : TemplatePlacementKinds.Contents(PlacementKind);
+
+	public string PlacementCaption => TemplatePlacementKinds.ContentsCaption(PlacementContents) + (HasChildTemplates ? " (group)" : "") + (HasChildTemplates ? Environment.NewLine + string.Join(", ", ChildTemplates.GroupBy(child => child.PlacementKind).Select(group => group.Count() + " " + TemplatePlacementKinds.Caption(group.Key).ToLowerInvariant())) : "");
+
+	public string LibraryTemplateId { get; set; }
+	public string RetirementId { get; set; }
+	public string LibraryStatus { get; set; }
+	public string LibraryStatusDetail { get; set; }
+	public string LibraryStateCaption => LibraryStatus == "Active" ? "Published" : LibraryStatus;
+	public bool HasLibraryStatus => !string.IsNullOrEmpty(LibraryStatus);
+	public bool IsRetired => LibraryStatus == "Retired";
+	public bool CanPlace => !IsRetired && !IsTypeHeader;
+
+	public string FullDetails => string.Join(Environment.NewLine, new[] { DisplayName, TemplateType, Description, PlacementCaption, PublicationStatusDetail, LibraryStatusDetail }.Where(text => !string.IsNullOrWhiteSpace(text)));
+
+	public bool IsChildOf(DisplayTemplate parent) => IsGroupChild && parent != null &&
+		IsRetired == parent.IsRetired && string.Equals(ParentTemplateName, parent.Name, StringComparison.OrdinalIgnoreCase) &&
+		(string.IsNullOrEmpty(ParentLibraryTemplateId) || ParentLibraryTemplateId == parent.LibraryTemplateId);
+
+	public string UniqueKey => IsRetired ? $"retired|{RetirementId}|{LibraryTemplateId}|{(IsGroupChild ? FeatureId : 0)}" : IsTypeHeader ? $"type|{Name}" : (IsGroupChild && !string.IsNullOrEmpty(ParentTemplateName)) ? $"{ParentTemplateName}|{FeatureId}|{Name}" : (Name ?? string.Empty);
 }

@@ -2275,9 +2275,9 @@ internal static class CommonFunctions
 			section.Title + "\n" + string.Join("\n\n", section.Items.Select(item => "• " + item.Replace("\n", "\n  "))))));
 	}
 
-	internal static async Task<ConfigurationValidationReport> ValidateConfigurationAsync()
+	internal static async Task<ConfigurationValidationReport> ValidateConfigurationAsync(TemplateConfig proposedConfig = null)
 	{
-		TemplateConfig config = GetLoadedTemplateConfigOrThrow();
+		TemplateConfig config = proposedConfig ?? GetLoadedTemplateConfigOrThrow();
 		MapView view = MapView.Active;
 		var errors = new List<string>();
 		var groups = config.GroupTemplates;
@@ -2299,7 +2299,7 @@ internal static class CommonFunctions
 					errors.Add($"Group '{group.Name}' contains an empty association entry.");
 					continue;
 				}
-				string label = $"Group '{group.Name}', association {association.FromFeatureId} → {association.ToFeatureId}";
+				string label = $"Group '{group.Name}', association {association.FromFeatureId} to {association.ToFeatureId}";
 				SimpleTemplateReference from = parts[association.FromFeatureId].FirstOrDefault();
 				SimpleTemplateReference to = parts[association.ToFeatureId].FirstOrDefault();
 				if (from == null || to == null)
@@ -2407,7 +2407,7 @@ internal static class CommonFunctions
 							continue;
 						}
 						if (!ruleCatalog.Allows(GetAssociationType(association.Type).Value, source.RuleInfo, target.RuleInfo))
-							catalogNotes.Add($"Group '{group.Name}', {association.Type} {association.FromFeatureId} → {association.ToFeatureId}: " +
+							catalogNotes.Add($"Group '{group.Name}', {association.Type} {association.FromFeatureId} to {association.ToFeatureId}: " +
 								$"no matching rule in the loaded catalog.\nFrom: {DescribeRuleEndpoint(source.RuleInfo)}\nTo: {DescribeRuleEndpoint(target.RuleInfo)}");
 					}
 					if (uncheckedAssociations > 0)
@@ -2455,6 +2455,7 @@ internal static class CommonFunctions
 
 	internal static async Task<string> CheckPlacementTargetsAsync(DisplayTemplate template)
 	{
+		if (template?.IsRetired == true) return "This template is retired. Restore it from the template library before placing.";
 		MapView view = MapView.Active;
 		if (view == null)
 			return "Open a map before placing a template.";
