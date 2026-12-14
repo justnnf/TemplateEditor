@@ -23,7 +23,7 @@
     <AddInImage>Images\AddInDesktopMap.png</AddInImage>
     <AddInAuthor>J. Foltinek</AddInAuthor>
     <AddInCompany>FortisAlberta</AddInCompany>
-    <AddInVersion>3.4.30</AddInVersion>
+    <AddInVersion>3.4.31</AddInVersion>
     <ArcGISProReleaseVersion>3.5</ArcGISProReleaseVersion>
     <ReleaseDirectory>$(MSBuildProjectDirectory)\Release\$(AddInEdition)\</ReleaseDirectory>
   </PropertyGroup>
@@ -77,7 +77,14 @@
     <PackageReference Include="Esri.ArcGISPro.Extensions30" Version="3.5.0.57366" ExcludeAssets="build" />
   </ItemGroup>
   <ItemGroup Condition="'$(AddInEdition)' == 'Administration'">
-    <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.34" />
+    <!-- ArcFM Editor XI uses SQLitePCLRaw 2.1.11 (file version 2.1.11.2622).
+         Keep managed wrappers aligned without suppressing dependency downgrades.
+         8.0.29 is the last 8.x provider compatible with this wrapper generation. -->
+    <PackageReference Include="Microsoft.Data.Sqlite.Core" Version="[8.0.29]" />
+    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="[2.1.11]" />
+    <PackageReference Include="SQLitePCLRaw.core" Version="[2.1.11]" />
+    <!-- Keep our existing native SQLite engine; wrapper and engine versions are independent. -->
+    <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" Version="[2.1.13]" />
   </ItemGroup>
 
   <Import Project="Esri.ArcGISPro.Extensions.targets" Condition="Exists('Esri.ArcGISPro.Extensions.targets')" />
@@ -91,6 +98,17 @@
 
   <Target Name="ValidateAddInEdition" BeforeTargets="PrepareForBuild">
     <Error Condition="'$(AddInEdition)' != 'Editor' And '$(AddInEdition)' != 'Administration'" Text="AddInEdition must be Editor or Administration." />
+  </Target>
+
+  <Target Name="ValidateArcFmSqliteCompatibility" BeforeTargets="PackageArcGISContents" Condition="'$(AddInEdition)' == 'Administration'">
+    <ItemGroup>
+      <_SqliteManagedAssemblies Include="$(TargetDir)SQLitePCLRaw.core.dll;$(TargetDir)SQLitePCLRaw.batteries_v2.dll;$(TargetDir)SQLitePCLRaw.provider.e_sqlite3.dll" />
+    </ItemGroup>
+    <Error Condition="!Exists('%(_SqliteManagedAssemblies.Identity)')" Text="Missing SQLite compatibility dependency: %(_SqliteManagedAssemblies.Identity)." />
+    <GetAssemblyIdentity AssemblyFiles="@(_SqliteManagedAssemblies)">
+      <Output TaskParameter="Assemblies" ItemName="_SqliteManagedIdentity" />
+    </GetAssemblyIdentity>
+    <Error Condition="'%(_SqliteManagedIdentity.Version)' != '2.1.11.2622'" Text="SQLite dependency %(_SqliteManagedIdentity.Name) is %(_SqliteManagedIdentity.Version); ArcFM compatibility requires 2.1.11.2622. Review the dependency pins before publishing this add-in." />
   </Target>
 
   <Target Name="BuildBothEditions">

@@ -22,6 +22,7 @@
     <Compile Remove="WorkingReleaseTests.cs" />
     <Compile Remove="LibraryHealthAndSummaryTests.cs" />
     <Compile Remove="TemplateBulkAttributeTests.cs" />
+    <Compile Remove="SqliteCompatibilityTests.cs" />
     <Compile Remove="PortableWorkingLibraryTests.cs" />
     <Compile Remove="TemplatePreviewViewportTests.cs" />
     <Compile Remove="TemplateRevisionHistoryTests.cs" />

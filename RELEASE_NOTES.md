@@ -1,3 +1,20 @@
+# Template Editor and Template Administration 3.4.31
+
+Released December 14, 2026.
+
+- Address the reported ArcFM Editor XI assembly conflicts by packaging SQLitePCLRaw batteries_v2, core and provider.e_sqlite3 with assembly identity **2.1.11.2622**.
+- Use Microsoft.Data.Sqlite.Core **8.0.29**, whose declared dependencies support this wrapper generation, with explicit managed dependency pins. Keep the existing **2.1.13 native SQLite engine package** separately pinned. Dependency downgrade warnings are not suppressed.
+- Probe and reuse an already initialized SQLite provider before loading our native module. Add a build-time guard against packaging mismatched managed SQLite wrappers.
+- Add compatibility regression checks and fresh-process diagnostics for provider-first and add-in-first initialization. The Editor edition remains free of SQLite dependencies.
+
+Packages: [Editor 3.4.31](Release/Editor/TemplateEditor.ArcPro.3.5.v.3.4.31.esriAddinX) and [Administration 3.4.31](Release/Administration/TemplateAdministration.ArcPro.3.5.v.3.4.31.esriAddinX). Install one edition at a time, then fully restart Pro. Working libraries and the production JSON format are unchanged.
+
+Validation passed 309 portable Administration tests and 3 Editor edition checks. Fresh-process provider probes passed both initialization orders, the negative packaging check rejected a mismatched assembly, and the native binary matches 3.4.30 byte for byte. Restore with transitive package auditing completed without warnings.
+
+The dependency identities are verified against the versions in the reported warning. Actual ArcFM coexistence and vendor certification are not established by the simulated provider checks. Test startup and both add-ins' workflows in Pro before broader deployment. See the [README compatibility notes](README.md#arcfm-editor-xi-dependency-compatibility-3431) for the version policy and its limits.
+
+---
+
 # Template Editor and Template Administration 3.4.30
 
 Released December 14, 2026.

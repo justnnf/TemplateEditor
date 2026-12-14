@@ -6,6 +6,18 @@ namespace TemplateEditor.Tests;
 public sealed class AddInEditionTests
 {
     [Fact]
+    public void SqliteDependenciesAreOnlyReferencedByAdministration()
+    {
+        var references = typeof(TemplateConfig).Assembly.GetReferencedAssemblies();
+        bool sqlite = references.Any(assembly => assembly.Name == "Microsoft.Data.Sqlite" || assembly.Name!.StartsWith("SQLitePCLRaw.", StringComparison.Ordinal));
+#if TEMPLATE_ADMINISTRATION
+        Assert.True(sqlite);
+#else
+        Assert.False(sqlite);
+#endif
+    }
+
+    [Fact]
     public void AdministrationXamlIsOnlyPresentInTheAdministrationEdition()
     {
         using Stream stream = typeof(TemplateConfig).Assembly.GetManifestResourceStream("TemplateEditor.g.resources")!;

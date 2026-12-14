@@ -1,4 +1,4 @@
-# Template Editor 3.4.30
+# Template Editor 3.4.31
 
 Template Editor is an ArcGIS Pro 3.5.9 add-in for placing configured utility templates from a JSON configuration file. It supports simple feature templates, grouped template layouts, non-spatial table records, placement previews, line splitting, parallel copy workflows, and Utility Network association prompts.
 
@@ -6,7 +6,7 @@ The template library opens in a narrow left sidebar tabbed with ArcGIS Pro's Con
 
 The add-in does not ship with a customer-specific template configuration. Each user or team selects their own template JSON and can generate their own optional association-rule JSON from the active map.
 
-## Current release: 3.4.30
+## Current release: 3.4.31
 
 See [release notes](RELEASE_NOTES.md) for the complete update since 3.4.4 and [the publishing threading audit](docs/publishing-threading-audit.md) for workflow checks and their limits.
 
@@ -15,6 +15,7 @@ See [release notes](RELEASE_NOTES.md) for the complete update since 3.4.4 and [t
 - A selectable **SQLite working library** stores drafts, retired templates, metadata and releases. Shared-drive masters use a local snapshot with exclusive checkout and check-in.
 - **Publish and Release History** reviews a versioned snapshot and updates production JSON only after explicit acknowledgement and publication. Rollback retains current working edits.
 - New templates support fixed geometry or free draw, domain-aware default attributes, and suggested names that follow key attributes until manually overridden.
+- Version 3.4.31 aligns the managed SQLite dependencies with the reported ArcFM Editor XI versions and adds a packaging guard against regressions. Live ArcFM coexistence checks remain required.
 - Version 3.4.30 adds reviewed bulk default-attribute maintenance. Version 3.4.29 adds Library Health and a template-level publication summary. Version 3.4.28 fixes the cross-thread error during release preparation. Both editions build from this repository; install only one edition at a time.
 
 The files under `TemplateCreationSupportingFiles` are historical authoring inputs and optional regression fixtures. They are not bundled as the production configuration or installed by either add-in.
@@ -23,10 +24,11 @@ The files under `TemplateCreationSupportingFiles` are historical authoring input
 
 | Version | Main changes | Editor | Administration |
 | --- | --- | --- | --- |
+| 3.4.31 | SQLite dependency compatibility with ArcFM Editor XI | [Download](Release/Editor/TemplateEditor.ArcPro.3.5.v.3.4.31.esriAddinX) | [Download](Release/Administration/TemplateAdministration.ArcPro.3.5.v.3.4.31.esriAddinX) |
 | 3.4.30 | Bulk default attributes with domain-aware inputs and shared-part review | [Download](Release/Editor/TemplateEditor.ArcPro.3.5.v.3.4.30.esriAddinX) | [Download](Release/Administration/TemplateAdministration.ArcPro.3.5.v.3.4.30.esriAddinX) |
 | 3.4.29 | Library Health and template-level publication summaries | [Download](Release/Editor/TemplateEditor.ArcPro.3.5.v.3.4.29.esriAddinX) | [Download](Release/Administration/TemplateAdministration.ArcPro.3.5.v.3.4.29.esriAddinX) |
 
-Use 3.4.30 for current installations. Earlier packages are retained for version-specific testing; install only one edition at a time. [Release notes](RELEASE_NOTES.md) describe both milestones, validation results and remaining live Pro checks. Working-library saves do not publish production JSON.
+Use 3.4.31 for current installations, especially alongside the reported ArcFM Editor XI version. Earlier packages are retained for version-specific testing; install only one edition at a time. [Release notes](RELEASE_NOTES.md) describe each release, validation results and remaining live Pro checks. Working-library saves do not publish production JSON.
 
 ## Requirements
 
@@ -63,7 +65,7 @@ dotnet build TemplateEditor.csproj -c Release
 
 Personal preferences are in **Project > Options > Template Editor > Appearance & feedback** and **Find Asset**. The **Templates** dockpane menu opens **Template Settings** for template source and placement configuration. Choose **Session Overrides** to open the **Attribute Overrides** tab directly. Placement Test is off by default; enable it under **Project > Options > Template Editor > Advanced**, then reopen Template Settings.
 
-Every normal build also copies the package to `Release/<edition>` with the version from `TemplateEditor.csproj`. For version 3.4.30, the standard package is `Release/Editor/TemplateEditor.ArcPro.3.5.v.3.4.30.esriAddinX`. A Debug build also installs the add-in locally by default; pass `-p:AutoDeployArcGISAddIn=false` to build Debug without installing it.
+Every normal build also copies the package to `Release/<edition>` with the version from `TemplateEditor.csproj`. For version 3.4.31, the standard package is `Release/Editor/TemplateEditor.ArcPro.3.5.v.3.4.31.esriAddinX`. A Debug build also installs the add-in locally by default; pass `-p:AutoDeployArcGISAddIn=false` to build Debug without installing it.
 
 Use an explicit MSBuild target when needed:
 
@@ -89,8 +91,8 @@ dotnet build TemplateEditor.csproj -c Release -p:AddInEdition=Administration
 Outputs, restore files, WPF intermediates, and packaging staging folders are
 isolated by edition under `bin/<edition>` and `obj/<edition>`. Release packages are:
 
-- `Release/Editor/TemplateEditor.ArcPro.3.5.v.3.4.30.esriAddinX`
-- `Release/Administration/TemplateAdministration.ArcPro.3.5.v.3.4.30.esriAddinX`
+- `Release/Editor/TemplateEditor.ArcPro.3.5.v.3.4.31.esriAddinX`
+- `Release/Administration/TemplateAdministration.ArcPro.3.5.v.3.4.31.esriAddinX`
 
 Both packages retain the existing add-in GUID, assembly name, DAML registrations,
 and user-settings location. Install one edition at a time: Administration replaces
@@ -963,3 +965,16 @@ Map schemas are refreshed before review and again before saving. A failed schema
 Accepted changes create **one SQLite working revision**. The source features, template names, categories, statuses, geometry and associations are retained. Production JSON is unchanged until explicit Publish; publication summaries and history include the changed defaults and affected groups. No new production-config property is required.
 
 Validation includes 21 new model/SQLite tests, light/dark WPF controls and compact-layout checks, and 16 detached bulk-workflow scenarios covering save/cancel, shared acknowledgement, approved partial application, schema changes, invalid values, missing maps and read-only snapshots. Live ArcGIS Pro schema/host verification remains required.
+
+
+### ArcFM Editor XI dependency compatibility (3.4.31)
+
+ArcGIS Pro can report assembly conflicts when Template Administration and ArcFM Editor XI package different SQLitePCLRaw versions. The reported ArcFM installation uses assembly version **2.1.11.2622** for batteries_v2, core and provider.e_sqlite3. Version 3.4.30 of Administration shipped 2.1.13.3146.
+
+The compatibility build uses **Microsoft.Data.Sqlite.Core 8.0.29** with explicitly pinned **SQLitePCLRaw.bundle_e_sqlite3/core 2.1.11**, resolving provider.e_sqlite3 2.1.11 as well. This is a supported dependency graph, not a suppressed NuGet downgrade. Microsoft.Data.Sqlite.Core 8.0.29 permits this wrapper generation; later 8.x packages require newer wrappers. The separately pinned **SQLitePCLRaw.lib.e_sqlite3 2.1.13** retains the same bundled native SQLite engine as 3.4.30. Managed wrapper and native-engine package versions are independent. See [Microsoft's custom SQLite configuration guidance](https://learn.microsoft.com/en-us/dotnet/standard/data/sqlite/custom-versions) and the [8.0.29 package dependencies](https://www.nuget.org/packages/Microsoft.Data.Sqlite.Core/8.0.29).
+
+Initialization probes for an existing process-wide provider before preloading our native module or calling Batteries.Init. An already functioning provider is reused by this initializer. A packaging check rejects any of the three managed SQLitePCLRaw DLLs whose assembly version differs from 2.1.11.2622. The standard Editor edition continues to exclude SQLite dependencies.
+
+Replace the installed Template Administration package with 3.4.31 through the normal add-in installation process and fully restart ArcGIS Pro. No library migration or production JSON conversion is required. Do not manually replace DLLs inside ArcFM or ArcGIS Pro. If ArcFM is upgraded to a different dependency generation, review the pins and repeat coexistence checks rather than assuming this version policy remains appropriate.
+
+Validation covers exact managed identities, native binary comparison with 3.4.30, fresh-process initialization with and without a preinitialized provider, concurrent initialization/queries and the existing portable library regression suite. Provider-check diagnostics are available through the working-library tool with `provider-check` and `provider-check --preinitialize`. The latter simulates an already initialized provider, not the actual ArcFM application. Full startup and workflow verification with both installed add-ins remains required; matching the reported identities does not certify vendor compatibility.

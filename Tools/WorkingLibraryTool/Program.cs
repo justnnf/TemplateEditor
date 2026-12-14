@@ -3,12 +3,16 @@ using TemplateEditor.Administration;
 
 try
 {
-    if (args.Length == 1 && args[0] == "provider-check")
+    if (args.Length >= 1 && args[0] == "provider-check")
     {
+		if (args.Skip(1).Any(arg => arg != "--preinitialize")) throw new ArgumentException("provider-check accepts only --preinitialize.");
+		if (args.Contains("--preinitialize")) SQLitePCL.Batteries_V2.Init();
         bool initiallyReady;
         try { initiallyReady = SQLitePCL.raw.sqlite3_libversion_number() > 0; } catch { initiallyReady = false; }
         SqliteRuntime.EnsureInitialized();
-        Console.WriteLine(JsonSerializer.Serialize(new { InitiallyReady = initiallyReady, Version = SQLitePCL.raw.sqlite3_libversion_number() })); return 0;
+		using var connection = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=:memory:"); connection.Open();
+		using var command = connection.CreateCommand(); command.CommandText = "SELECT sqlite_version()";
+        Console.WriteLine(JsonSerializer.Serialize(new { InitiallyReady = initiallyReady, ReusedProvider = SqliteRuntime.ReusedProvider, Version = SQLitePCL.raw.sqlite3_libversion_number(), SqliteVersion = command.ExecuteScalar(), WrapperVersion = typeof(SQLitePCL.raw).Assembly.GetName().Version?.ToString() })); return 0;
     }
     if (args.Length == 0) throw new ArgumentException("Commands: import --config <json> [--database <sqlite>], verify --database <sqlite>, review --database <sqlite> [--label <version>], export-preview --database <sqlite> --output <new-json>, copy-library --database <local-sqlite> --output <new-master>, portable-verify --master <sqlite> --cache <local-directory>, history --database <local-sqlite> --name <template> [--kind Group|Simple] [--revision <number>] [--restore-preview], provider-check. No command publishes production.");
     string? Option(string name) { int index = Array.IndexOf(args, name); return index >= 0 && index + 1 < args.Length ? args[index + 1] : null; }
