@@ -54,3 +54,11 @@ Excluded tests require compatible ArcGIS runtime assemblies. Detached WPF previe
 Before distribution, verify actual light/dark themes, keyboard navigation, map validation, point/line/polygon/table placement, terminals, rotation, offsets, Parallel Copy, splitting, associations and settings persistence in Pro. Test publication and rollback with disposable libraries and destinations. Verify ArcFM coexistence where installed.
 
 See [Publishing and rollback checks](publishing-threading-audit.md) for coverage and limits. Development tests must not write production files.
+
+## Placement timing
+
+To collect timings, create an empty `placement-timing.enabled` file in `%LOCALAPPDATA%\TemplateEditor` before starting ArcGIS Pro with a build that includes placement timing. The add-in reads this switch once per session and writes lines prefixed with `Placement timing` to `template-editor.log` in the same folder. Remove the switch before starting Pro for normal use.
+
+Use a test map and editable test data. Compare the first and repeat selections of a simple point, a free-draw line, and a large fixed group. Move the pointer in the map for a few seconds after each selection. For association hints, compare a target already in view with one that requires the map to zoom. Repeat with both the in-map prompt and separate window if both are in use.
+
+The log separates editable target checks, sketch tool activation, preview geometry and overlay submission, candidate searches, camera focus, hints, and prompt preparation. Preview updates are sampled at most once per second. Dialog timings stop when controls load or render, so they measure preparation independently of the user's decision time. Preview timings stop when the add-in submits overlays to Pro.

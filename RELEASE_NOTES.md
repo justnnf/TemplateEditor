@@ -1,5 +1,9 @@
 # Release notes
 
+## 3.5.20
+
+- **Placement timing.** Added opt-in diagnostics for template activation, preview geometry and overlays, association candidate searches, map focus, and target prompts. Prompt timing ends when the controls load or render. See [Placement timing](docs/development.md#placement-timing) for setup.
+
 ## 3.5.19
 
 - **Special characters in template fields.** Edit Template, change review, and newly written library JSON display values such as `G&W ELECTRIC` with the literal ampersand. Older escaped values still read as the original text, and the JSON writer continues to escape quotes, backslashes, and control characters where required.

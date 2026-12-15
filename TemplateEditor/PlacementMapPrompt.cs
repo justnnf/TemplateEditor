@@ -94,6 +94,7 @@ internal static class PlacementMapPrompt
 
     public static async Task<bool> ShowAsync(MapView map, string title, Func<Action<bool>, FrameworkElement> buildContent, double width = 280)
     {
+        long dispatch = PlacementTiming.Start();
         return await (await Application.Current.Dispatcher.InvokeAsync(ShowOnUiAsync));
 
         async Task<bool> ShowOnUiAsync()
@@ -101,6 +102,8 @@ internal static class PlacementMapPrompt
             if (_isOpen || map == null || !ReferenceEquals(MapView.Active, map))
                 return false;
 
+            PlacementTiming.Record("Map prompt: wait for UI thread", dispatch);
+            long load = PlacementTiming.Start();
             if (!Enum.TryParse(AddinConfiguration.Settings?.PlacementPromptPosition, out OverlayControlRelativePosition anchor))
                 anchor = OverlayControlRelativePosition.BottomCenter;
 
@@ -151,7 +154,12 @@ internal static class PlacementMapPrompt
                     args.Handled = true;
                 }
             };
-            border.Loaded += (_, _) => border.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
+            border.Loaded += (_, _) =>
+            {
+                border.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
+                PlacementTiming.Record("Map prompt: build and load controls", load);
+                load = 0;
+            };
 
             var overlay = new MapViewOverlayControl(border, true, false, false, anchor, x, y)
             {

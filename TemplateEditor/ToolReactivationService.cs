@@ -30,6 +30,7 @@ internal static class ToolReactivationService
 
 	private static async Task ActivateToolAsync(string toolId, int requestId)
 	{
+		long activation = string.Equals(toolId, SelectToolId, StringComparison.OrdinalIgnoreCase) ? 0 : PlacementTiming.Start();
 		try
 		{
 			string currentTool = FrameworkApplication.CurrentTool;
@@ -40,6 +41,7 @@ internal static class ToolReactivationService
 			if (requestId == _activationRequestId)
 			{
 				await FrameworkApplication.SetCurrentToolAsync(toolId);
+				PlacementTiming.Record("Activation: switch sketch tool", activation);
 			}
 		}
 		catch (Exception ex)

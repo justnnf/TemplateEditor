@@ -341,12 +341,15 @@ internal abstract class PreviewSketchTool : MapTool
 
 	private async Task UpdatePreviewAsync(Point clientPoint, int previewGeneration)
 	{
+		long sample = PlacementTiming.SamplePreview();
 		try
 		{
 			await QueuedTask.Run((Action)delegate
 			{
 				if (!_isPreviewSuspended && previewGeneration == Volatile.Read(in _previewGeneration))
 				{
+					PlacementTiming.Record("Preview: wait for map thread", sample);
+					long prepare = sample == 0 ? 0 : PlacementTiming.Start();
 					MapView active = MapView.Active;
 					if (active == null)
 					{
@@ -412,7 +415,10 @@ internal abstract class PreviewSketchTool : MapTool
 									}
 								}
 							}
-							foreach (PreviewOverlayGraphic item in CommonFunctions.CreatePreviewGraphics(val, RotationDegrees))
+							var graphics = CommonFunctions.CreatePreviewGraphics(val, RotationDegrees);
+							PlacementTiming.Record("Preview: prepare geometry and clear overlays", prepare, graphics.Count);
+							long submit = sample == 0 ? 0 : PlacementTiming.Start();
+							foreach (PreviewOverlayGraphic item in graphics)
 							{
 								if (previewGeneration != Volatile.Read(in _previewGeneration))
 								{
@@ -431,6 +437,7 @@ internal abstract class PreviewSketchTool : MapTool
 									}
 								}
 							}
+							PlacementTiming.Record("Preview: submit overlays", submit, graphics.Count);
 						}
 					}
 				}

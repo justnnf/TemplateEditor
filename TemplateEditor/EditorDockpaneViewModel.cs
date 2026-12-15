@@ -407,7 +407,9 @@ internal class EditorDockpaneViewModel : DockPane
 			{
 				return;
 			}
+			long targetCheck = PlacementTiming.Start();
 			string blocked = await CommonFunctions.CheckPlacementTargetsAsync(selectedTemplate);
+			PlacementTiming.Record("Activation: check editable targets", targetCheck);
 			if (IsStaleActivation(activationVersion))
 				return;
 			if (blocked != null)
@@ -417,7 +419,9 @@ internal class EditorDockpaneViewModel : DockPane
 				DialogService.ShowToast(blocked, "Template placement", FeedbackSeverity.Warning);
 				return;
 			}
+			long geometryLookup = PlacementTiming.Start();
 			GeometryType templateGeometryType = await CommonFunctions.GetTemplateGeometryTypeAsync(selectedTemplate);
+			PlacementTiming.Record("Activation: resolve sketch type", geometryLookup);
 			if (!IsStaleActivation(activationVersion))
 			{
 				string toolId = GetToolIdForGeometryType(templateGeometryType);
@@ -430,8 +434,10 @@ internal class EditorDockpaneViewModel : DockPane
 				}
 				if (!flag2 && !IsStaleActivation(activationVersion))
 				{
+					long recentUpdate = PlacementTiming.Start();
 					AddinConfiguration.RecordRecentTemplate(selectedTemplate.UniqueKey);
 					RefreshFavouriteAndRecentLists(refreshVisibleTemplates: false);
+					PlacementTiming.Record("Activation: update recent templates", recentUpdate);
 					ToolReactivationService.ActivateTool(toolId);
 				}
 			}

@@ -40,6 +40,7 @@ internal static class PlacementEnhancementService
 
 		public async Task UpdateAsync(FeatureCandidate candidate)
 		{
+			long highlight = PlacementTiming.Start();
 			int updateVersion = Interlocked.Increment(ref _updateVersion);
 			IDisposable nextOverlay = await QueuedTask.Run(() =>
 			{
@@ -57,6 +58,8 @@ internal static class PlacementEnhancementService
 			IDisposable previousOverlay = _overlay;
 			_overlay = nextOverlay;
 			previousOverlay?.Dispose();
+			if (nextOverlay != null)
+				PlacementTiming.Record("Hints: update selected target", highlight);
 		}
 
 		public void Dispose()
@@ -139,7 +142,10 @@ internal static class PlacementEnhancementService
 			if (feature != null) feature.EnhancementResult = result;
 		MapView map = MapView.Active;
 		string tool = FrameworkApplication.CurrentTool;
-		if (await EnhancementPromptGate.WaitAsync(TimeSpan.FromSeconds(30.0)))
+		long promptGateWait = PlacementTiming.Start();
+		bool enteredPromptGate = await EnhancementPromptGate.WaitAsync(TimeSpan.FromSeconds(30.0));
+		PlacementTiming.Record(enteredPromptGate ? "Targets: wait for previous prompt" : "Targets: prompt wait timed out", promptGateWait);
+		if (enteredPromptGate)
 		{
 			try
 			{
@@ -455,6 +461,7 @@ internal static class PlacementEnhancementService
 			return new List<FeatureCandidate>();
 		}
 		HashSet<string> createdFeatureKeys = BuildCreatedFeatureKeySet(featuresCreatedByOperation);
+		long selectedSearch = PlacementTiming.Start();
 		return await QueuedTask.Run<List<FeatureCandidate>>((Func<List<FeatureCandidate>>)delegate
 		{
 			List<FeatureCandidate> list = new List<FeatureCandidate>();
@@ -544,6 +551,7 @@ internal static class PlacementEnhancementService
 					}
 				}
 			}
+			PlacementTiming.Record("Targets: query selected features", selectedSearch, list.Count);
 			return list;
 		}, TaskCreationOptions.None);
 	}
@@ -742,6 +750,7 @@ internal static class PlacementEnhancementService
 
 	private static async Task<List<FeatureCandidate>> FindAssociationCandidatesAsync(PlacedFeatureContext createdFeature, IReadOnlyList<PlacedFeatureContext> featuresCreatedByOperation, IEnumerable<string> targetGroups, IEnumerable<string> targetLayerNames, double searchDistance, AssociationType associationType, string labelPrefix, bool createdFeatureIsAssociationSource = false, Func<Geometry, bool> geometryPredicate = null)
 	{
+		long preparation = PlacementTiming.Start();
 		Geometry searchGeometry = await CreateSearchGeometryAsync(createdFeature.Geometry, searchDistance);
 		AssociationRuleCatalog catalog = AssociationRuleCatalog.Current;
 		bool useRuleCatalogSearchScope = catalog.HasRules;
@@ -774,6 +783,7 @@ internal static class PlacementEnhancementService
 			}
 		}
 		HashSet<string> createdFeatureKeys = BuildCreatedFeatureKeySet(featuresCreatedByOperation);
+		PlacementTiming.Record("Targets: prepare association search", preparation);
 		List<FeatureCandidate> candidates = await FindFeatureCandidatesAsync(targetGroups, targetLayerNames, searchGeometry, createdFeature.Geometry, delegate (FeatureLayer layer, Feature feature, Geometry geometry)
 		{
 			return (geometryPredicate == null || geometryPredicate(geometry)) && !IsFeatureInSet(createdFeatureKeys, layer, ((Row)feature).GetObjectID()) && IsAllowedAssociationCandidate(associationType, layer, feature, createdFeatureInfo, createdFeatureIsAssociationSource);
@@ -1083,9 +1093,14 @@ internal static class PlacementEnhancementService
 		{
 			return new List<FeatureCandidate>();
 		}
+		long mapQueue = PlacementTiming.Start();
 		return await QueuedTask.Run<List<FeatureCandidate>>((Func<List<FeatureCandidate>>)delegate
 		{
+			PlacementTiming.Record("Targets: wait for map thread", mapQueue);
+			long layerLookup = PlacementTiming.Start();
 			List<LayerSearchContext> layerContexts = BuildLayerSearchContexts(targetGroupNames, targetLayerNames, useRuleCatalogSearchScope, layerContextPredicate);
+			PlacementTiming.Record("Targets: resolve search layers", layerLookup, layerContexts.Count);
+			long search = PlacementTiming.Start();
 			int capacity = Math.Min(maxCandidates, 100);
 			List<FeatureCandidate> list = new List<FeatureCandidate>(capacity);
 			foreach (LayerSearchContext item in layerContexts)
@@ -1176,6 +1191,7 @@ internal static class PlacementEnhancementService
 					return (num != 0) ? num : a.ObjectID.CompareTo(b.ObjectID);
 				});
 			}
+			PlacementTiming.Record("Targets: query, filter and sort", search, list.Count);
 			return list;
 		}, TaskCreationOptions.None);
 	}
@@ -1435,8 +1451,11 @@ internal static class PlacementEnhancementService
 			return null;
 		}
 		IDisposable overlay = null;
+		long hintQueue = PlacementTiming.Start();
 		await QueuedTask.Run((Action)delegate
 		{
+			PlacementTiming.Record("Hints: wait for map thread", hintQueue);
+			long hints = PlacementTiming.Start();
 			List<IDisposable> list = new List<IDisposable>();
 			if (MapView.Active != null)
 			{
@@ -1457,6 +1476,7 @@ internal static class PlacementEnhancementService
 				}
 			}
 			overlay = new OverlayGroup(list);
+			PlacementTiming.Record("Hints: submit candidate overlays", hints, list.Count);
 		}, TaskCreationOptions.None);
 		return overlay;
 	}
@@ -1468,6 +1488,7 @@ internal static class PlacementEnhancementService
 		{
 			return;
 		}
+		long focusCheck = PlacementTiming.Start();
 		Envelope target = await QueuedTask.Run<Envelope>((Func<Envelope>)delegate
 		{
 			Envelope current = view.Extent;
@@ -1504,9 +1525,12 @@ internal static class PlacementEnhancementService
 			double yPadding = Math.Max((ymax - ymin) * 0.25, current.Height * 0.2);
 			return EnvelopeBuilderEx.CreateEnvelope(xmin - xPadding, ymin - yPadding, xmax + xPadding, ymax + yPadding, spatialReference);
 		}, TaskCreationOptions.None);
+		PlacementTiming.Record("Hints: check target visibility", focusCheck);
 		if (target != null && ReferenceEquals(view, MapView.Active))
 		{
+			long zoom = PlacementTiming.Start();
 			await view.ZoomToAsync(target, TimeSpan.FromMilliseconds(150), true);
+			PlacementTiming.Record("Hints: focus map on targets", zoom);
 		}
 	}
 
@@ -1631,10 +1655,22 @@ internal static class PlacementEnhancementService
 
 	private static async Task<TDialog> ShowDialogAsync<TDialog>(Func<TDialog> createDialog) where TDialog : Window
 	{
+		long dispatch = PlacementTiming.Start();
 		TaskCompletionSource<TDialog> completion = new TaskCompletionSource<TDialog>();
 		await ((DispatcherObject)Application.Current).Dispatcher.InvokeAsync((Action)delegate
 		{
+			PlacementTiming.Record("Target dialog: wait for UI thread", dispatch);
+			long render = PlacementTiming.Start();
 			TDialog val = createDialog();
+			if (render != 0)
+			{
+				void OnRendered(object sender, EventArgs args)
+				{
+					val.ContentRendered -= OnRendered;
+					PlacementTiming.Record("Target dialog: construct and render", render);
+				}
+				val.ContentRendered += OnRendered;
+			}
 			Window window = Application.Current?.MainWindow;
 			if (window != null && val != window)
 			{

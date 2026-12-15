@@ -43,6 +43,8 @@ Configured layouts display a map preview. Hold **R** and move the mouse to rotat
 
 **Line Split** can split eligible lines beneath placed points or line endpoints. Settings control target groups, search distance, interior-only splitting and handling of single candidates.
 
+Optional placement timing records how long template activation, preview preparation, association searches, hints, and target prompts take in ArcGIS Pro. See [Placement timing](docs/development.md#placement-timing) for setup and what each measurement covers.
+
 ### Attributes and associations
 
 Session attribute overrides apply across placements. Placement overrides apply to the next placement, or each placement while continuous mode remains enabled. Configure fields and saved choices under **Attribute Overrides**.
