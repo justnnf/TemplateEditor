@@ -121,7 +121,7 @@ internal sealed class NamedDraftMerge
     {
         if (entry == null) return "Absent";
         using var json = JsonDocument.Parse(entry.Value.Bytes);
-        return JsonSerializer.Serialize(json.RootElement, new JsonSerializerOptions { WriteIndented = true }) +
+        return JsonSerializer.Serialize(json.RootElement, TemplateJsonValues.Indented) +
             (entry.Dependencies.Length == 0 ? "" : "\n\nResolved part definitions\n" + string.Join("\n", entry.Dependencies.Select((id, index) =>
                 id == null ? $"Part {index + 1} is unresolved" : $"Part {index + 1} uses {entries[id].Value.Name} (definition {entries[id].Value.Ordinal + 1})")));
     }

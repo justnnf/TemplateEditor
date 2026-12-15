@@ -67,6 +67,7 @@ Administration adds an **Admin** badge and library status to the existing librar
 - Right-click **Edit Template** to change names, descriptions, template types, defaults and parts. Choose an existing template type or enter a new one.
 - In **Default Attributes**, use **Search fields** to filter available fields by alias or schema name. Press **Down** to open the matching fields, select one, and click **+** to add it. The picker uses the active map schema, including fields outside your capture preferences.
 - Default inputs use subtype-specific domains from the active map. New coded-domain defaults save the selected description, such as `600 A` for **Load Break Ampacity**. Existing coded defaults keep their storage format. **Not Applicable** values can be hidden.
+- Attribute values such as `G&W ELECTRIC` stay readable in Edit Template, change review, and newly written library JSON. The add-in also reads older JSON escapes such as `\u0026` as their original characters.
 - Reorder parts, choose the origin or remove a part. Removing a part also removes its internal associations and its simple definition if no group still uses it. Pan and zoom the preview and resize the parts pane.
 
 ### Manage Templates

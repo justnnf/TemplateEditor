@@ -83,7 +83,7 @@ internal static class TemplateBulkAttributes
             if (!exists || original.ValueKind == JsonValueKind.Null)
             {
                 if (schema.Choices.Count(item => string.Equals(item.Description, choice.Description, StringComparison.OrdinalIgnoreCase)) > 1) throw new ArgumentException("This domain description is ambiguous. Use a code value in Edit Template first.");
-                return JsonSerializer.SerializeToElement(choice.Description);
+                return JsonSerializer.SerializeToElement(choice.Description, TemplateJsonValues.Compact);
             }
             var row = new TemplateAttributeRow(schema.Name, original, schema, strictDomain: true);
             row.SelectedChoice = row.Choices.Single(item => !item.IsLegacy && item.Code.GetRawText() == choice.Code.GetRawText() && item.Description == choice.Description);

@@ -113,8 +113,8 @@ internal sealed class TemplateAttributeRow : INotifyPropertyChanged, IDataErrorI
 	{
 		if (choice == null) throw new FormatException($"{Alias}: choose a domain value.");
 		if (choice.Code.ValueKind == JsonValueKind.Null) return choice.Code.Clone();
-		if (_storeDescription) return JsonSerializer.SerializeToElement(choice.Description);
-		if (_storeStringCode) return JsonSerializer.SerializeToElement(choice.Code.ToString());
+		if (_storeDescription) return JsonSerializer.SerializeToElement(choice.Description, TemplateJsonValues.Compact);
+		if (_storeStringCode) return JsonSerializer.SerializeToElement(choice.Code.ToString(), TemplateJsonValues.Compact);
 		return choice.Code.Clone();
 	}
 	private JsonElement Validate(JsonElement value)

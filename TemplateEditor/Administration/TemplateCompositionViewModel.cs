@@ -133,7 +133,7 @@ internal sealed class CapturedTemplatePart : INotifyPropertyChanged
 		JsonElement value = SourceFieldValues.TryGetValue(field.Name, out var source) ? source : JsonSerializer.SerializeToElement<object>(field.DataType == "String" && !field.IsCodedDomain && field.Choices.Count == 0 ? "" : null);
 		node[field.Name] = JsonNode.Parse(value.GetRawText());
 		AllowedFields.Add(field.Name);
-		DefaultsJson = node.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+		DefaultsJson = node.ToJsonString(TemplateJsonValues.Indented);
 	}
 	public void RemoveAttribute(TemplateAttributeRow row)
 	{
@@ -143,7 +143,7 @@ internal sealed class CapturedTemplatePart : INotifyPropertyChanged
 		var node = JsonNode.Parse(DefaultsJson ?? "{}").AsObject();
 		node.Remove(row.Field);
 		foreach (var change in changes) node[change.Field] = JsonNode.Parse(change.Value.GetRawText());
-		DefaultsJson = node.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+		DefaultsJson = node.ToJsonString(TemplateJsonValues.Indented);
 	}
 
 	public void CommitAttributeEdits(bool validateSchema = true)
@@ -154,7 +154,7 @@ internal sealed class CapturedTemplatePart : INotifyPropertyChanged
 			var changes = _attributeRows.Where(row => row.HasChanges).Select(row => (row.Field, Value: row.ReadValue())).ToArray();
 			var node = JsonNode.Parse(DefaultsJson).AsObject();
 			foreach (var change in changes) node[change.Field] = JsonNode.Parse(change.Value.GetRawText());
-			DefaultsJson = node.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+			DefaultsJson = node.ToJsonString(TemplateJsonValues.Indented);
 		}
 		if (!validateSchema || FieldSchemas.Count == 0) return;
 		using var current = JsonDocument.Parse(DefaultsJson ?? "{}");

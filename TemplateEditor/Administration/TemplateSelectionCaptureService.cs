@@ -176,7 +176,7 @@ internal static class TemplateSelectionCaptureService
 			return new CapturedTemplatePart
 			{
 				Key = key, Dataset = dataset, SubtypeLayer = subtype?.GetName(), AssetType = assetType, ObjectId = row.GetObjectID(), GeometryKind = kind,
-				FixedGeometryIssue = fixedIssue, Coordinates = coordinates, Anchor = anchor, AllowedFields = allowed, SourceFieldValues = sourceValues, DefaultsJson = JsonSerializer.Serialize(defaults, new JsonSerializerOptions { WriteIndented = true })
+				FixedGeometryIssue = fixedIssue, Coordinates = coordinates, Anchor = anchor, AllowedFields = allowed, SourceFieldValues = sourceValues, DefaultsJson = JsonSerializer.Serialize(defaults, TemplateJsonValues.Indented)
 			};
 		}
 		finally

@@ -88,6 +88,18 @@ public sealed class TemplateEditorSchemaTests
     }
 
     [Fact]
+    public void ExistingEscapedValuesOpenAsReadableTextAndPreserveAnUneditedDocument()
+    {
+        const string source = """{"SimpleTemplates":[{"Name":"Switch","DefaultFieldValues":{"MANUFACTURER":"G\u0026W ELECTRIC"}}],"GroupTemplates":[]}""";
+        byte[] bytes = Encoding.UTF8.GetBytes(source);
+        var document = TemplateConfigDocument.FromUtf8(bytes);
+        var session = new TemplateEditSession(document, new DisplayTemplate { Name = "Switch" });
+
+        Assert.Contains("G&W ELECTRIC", Assert.Single(session.Draft.Parts).DefaultsJson);
+        Assert.Equal(bytes, session.Apply().GetUtf8());
+    }
+
+    [Fact]
     public void AddingACodedFieldInEditTemplateSavesTheDomainDescription()
     {
         var document = TemplateConfigDocument.FromUtf8(Encoding.UTF8.GetBytes(

@@ -1,10 +1,16 @@
 using System.Linq;
+using System.Text.Encodings.Web;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace TemplateEditor.Administration;
 
 internal static class TemplateJsonValues
 {
+	// Template values are written to JSON files and shown as plain text in the editor.
+	internal static readonly JsonSerializerOptions Compact = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+	internal static readonly JsonSerializerOptions Indented = new(Compact) { WriteIndented = true };
+
 	public static bool Equal(JsonNode left, JsonNode right)
 	{
 		if (left is JsonObject first && right is JsonObject second)

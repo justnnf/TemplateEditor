@@ -85,7 +85,7 @@ internal sealed class TemplateEditSession
 		if (coordinates.Any(point => point.Length != 2 || point.Any(value => !double.IsFinite(value))) || coordinates.Count > 0 && coordinates.Count < (kind == "Polygon" ? 3 : kind == "Line" ? 2 : 1))
 			throw new ArgumentException("The template contains invalid geometry. Validate the configuration before editing it.");
 		JsonElement raw = _json.GetProperty("SimpleTemplates")[definitionIndex];
-		string defaults = raw.TryGetProperty("DefaultFieldValues", out var values) && values.ValueKind == JsonValueKind.Object ? JsonSerializer.Serialize(values, new JsonSerializerOptions { WriteIndented = true }) : "{}";
+		string defaults = raw.TryGetProperty("DefaultFieldValues", out var values) && values.ValueKind == JsonValueKind.Object ? JsonSerializer.Serialize(values, TemplateJsonValues.Indented) : "{}";
 		return new CapturedTemplatePart
 		{
 			Key = "part:" + (reference?.FeatureId ?? 1), TemplatePartName = definition.Name, Dataset = definition.GroupLayer, SubtypeLayer = definition.SubtypeLayer,
@@ -290,7 +290,7 @@ internal sealed class TemplateEditSession
 			string[] parts = pointer.Split('/');
 			var node = JsonNode.Parse(parsed.RootElement.GetProperty(parts[1])[int.Parse(parts[2])].GetRawText()).AsObject();
 			node[name] = JsonNode.Parse(value.GetRawText());
-			result.SetJsonValue(pointer, JsonSerializer.SerializeToElement(node));
+			result.SetJsonValue(pointer, JsonSerializer.SerializeToElement(node, TemplateJsonValues.Compact));
 		}
 	}
 	private static string Text(JsonElement item, string name) => item.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : "";

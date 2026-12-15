@@ -97,7 +97,7 @@ internal sealed class TemplateConfigDocument
 			if (association == null || !ids.Contains(association.FromFeatureId) || !ids.Contains(association.ToFeatureId))
 				throw new ArgumentException("An association refers to a part outside the captured group.");
 
-		var options = new JsonSerializerOptions { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingDefault };
+		var options = new JsonSerializerOptions(TemplateJsonValues.Compact) { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingDefault };
 		byte[] edited = AppendArray(_contents, "SimpleTemplates", JsonSerializer.SerializeToElement(definitions, options));
 		edited = AppendArray(edited, "GroupTemplates", JsonSerializer.SerializeToElement(new[] { group }, options));
 		Validate(edited);
@@ -191,7 +191,7 @@ internal sealed class TemplateConfigDocument
 		string leading = Encoding.UTF8.GetString(_contents, opening, (first < 0 ? insertion : first) - opening);
 		int newline = leading.LastIndexOf('\n');
 		string spacing = newline >= 0 ? (leading.Contains("\r\n") ? "\r\n" : "\n") + leading.Substring(newline + 1) : leading.Length > 0 ? " " : "";
-		string fragment = (count > 0 ? "," : "") + spacing + JsonSerializer.Serialize(property) + (newline >= 0 || leading.Length > 0 ? " : " : ":") + JsonSerializer.Serialize(value);
+		string fragment = (count > 0 ? "," : "") + spacing + JsonSerializer.Serialize(property) + (newline >= 0 || leading.Length > 0 ? " : " : ":") + JsonSerializer.Serialize(value, TemplateJsonValues.Compact);
 		ReplaceSpan(insertion, insertion, Encoding.UTF8.GetBytes(fragment));
 	}
 
@@ -245,7 +245,7 @@ internal sealed class TemplateConfigDocument
 				: current.RootElement.GetRawText() == replacement.GetRawText()))
 			return;
 
-		byte[] encoded = JsonSerializer.SerializeToUtf8Bytes(replacement);
+		byte[] encoded = JsonSerializer.SerializeToUtf8Bytes(replacement, TemplateJsonValues.Compact);
 		byte[] edited = new byte[_contents.Length - (end - start) + encoded.Length];
 		_contents.AsSpan(0, start).CopyTo(edited);
 		encoded.CopyTo(edited, start);

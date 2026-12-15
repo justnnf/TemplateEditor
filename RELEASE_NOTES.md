@@ -1,5 +1,9 @@
 # Release notes
 
+## 3.5.19
+
+- **Special characters in template fields.** Edit Template, change review, and newly written library JSON display values such as `G&W ELECTRIC` with the literal ampersand. Older escaped values still read as the original text, and the JSON writer continues to escape quotes, backslashes, and control characters where required.
+
 ## 3.5.18
 
 - **Field search.** In Edit Template, the **Search fields** box filters available default attributes by alias or schema name. Press **Down** to open the matching fields.

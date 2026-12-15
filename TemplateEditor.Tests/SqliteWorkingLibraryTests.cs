@@ -40,6 +40,40 @@ public sealed class SqliteWorkingLibraryTests
     }
 
     [Fact]
+    public void DomainDescriptionsStayReadableInTemplateEditsAndPreviewExports()
+    {
+        using var files = new Files();
+        var repo = files.Import();
+        var session = new TemplateEditSession(repo.ReadDocument(), new DisplayTemplate { Name = "Standalone" });
+        var part = Assert.Single(session.Draft.Parts);
+        const string manufacturer = """G&W ELECTRIC "Québec" \ Distribution""";
+        var schema = new TemplateFieldSchema
+        {
+            Name = "MANUFACTURER", DataType = "Integer",
+            Choices = new() { new(JsonSerializer.SerializeToElement(1), manufacturer) }
+        };
+        part.ApplyFieldSchemas(new Dictionary<string, TemplateFieldSchema> { [schema.Name] = schema });
+        part.AddAttribute(schema);
+        var row = Assert.Single(part.AttributeRows, item => item.Field == schema.Name);
+        row.SelectedChoice = Assert.Single(row.Choices, choice => choice.Description == manufacturer);
+
+        var edited = session.Apply();
+        Assert.Contains("G&W ELECTRIC", part.DefaultsJson);
+        Assert.Contains(TemplateChangeReview.Compare(repo.ReadDocument(), edited),
+            change => change.Field.EndsWith("MANUFACTURER", StringComparison.Ordinal) && change.After.Contains("G&W ELECTRIC"));
+        edited.Save();
+        const string preview = "preview.json";
+        repo.ExportPreview(files.PathFor(preview));
+        string json = File.ReadAllText(files.PathFor(preview));
+        Assert.Contains("G&W ELECTRIC", json);
+        Assert.DoesNotContain(@"G\u0026W", json);
+        using var exported = JsonDocument.Parse(json);
+        Assert.Equal(manufacturer, exported.RootElement.GetProperty("SimpleTemplates")[3]
+            .GetProperty("DefaultFieldValues").GetProperty(schema.Name).GetString());
+        Assert.Equal(SourceBytes(), File.ReadAllBytes(files.Source));
+    }
+
+    [Fact]
     public void WorkingSavesCreateRevisionsAndRejectStaleDocumentsWithoutProductionChanges()
     {
         using var files = new Files(); var repo = files.Import(); var first = repo.ReadDocument(); var stale = repo.ReadDocument();

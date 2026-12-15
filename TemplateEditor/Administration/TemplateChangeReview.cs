@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace TemplateEditor.Administration;
@@ -18,6 +17,7 @@ internal static class TemplateChangeReview
 			return JsonNode.Parse(bytes.AsSpan(bytes.AsSpan().StartsWith(new byte[] { 0xef, 0xbb, 0xbf }) ? 3 : 0));
 		}
 		var changes = new List<TemplateValueChange>();
+		static string Display(JsonNode node) => node?.ToJsonString(TemplateJsonValues.Compact) ?? "null";
 		void Visit(JsonNode before, JsonNode after, string path)
 		{
 			if (TemplateJsonValues.Equal(before, after)) return;
@@ -26,8 +26,8 @@ internal static class TemplateChangeReview
 				foreach (string key in oldObject.Select(item => item.Key).Union(newObject.Select(item => item.Key)))
 				{
 					string field = path + " / " + key;
-					if (!oldObject.ContainsKey(key)) changes.Add(new("Added", field, "(absent)", newObject[key]?.ToJsonString() ?? "null"));
-					else if (!newObject.ContainsKey(key)) changes.Add(new("Removed", field, oldObject[key]?.ToJsonString() ?? "null", "(absent)"));
+					if (!oldObject.ContainsKey(key)) changes.Add(new("Added", field, "(absent)", Display(newObject[key])));
+					else if (!newObject.ContainsKey(key)) changes.Add(new("Removed", field, Display(oldObject[key]), "(absent)"));
 					else Visit(oldObject[key], newObject[key], field);
 				}
 			}
@@ -37,12 +37,12 @@ internal static class TemplateChangeReview
 				{
 					string label = (index < newArray.Count ? newArray[index] : oldArray[index]) is JsonObject item ? item["Name"]?.ToString() : null;
 					string field = path + $" [{index + 1}]" + (label == null ? "" : " " + label);
-					if (index >= oldArray.Count) changes.Add(new("Added", field, "(absent)", newArray[index]?.ToJsonString() ?? "null"));
-					else if (index >= newArray.Count) changes.Add(new("Removed", field, oldArray[index]?.ToJsonString() ?? "null", "(absent)"));
+					if (index >= oldArray.Count) changes.Add(new("Added", field, "(absent)", Display(newArray[index])));
+					else if (index >= newArray.Count) changes.Add(new("Removed", field, Display(oldArray[index]), "(absent)"));
 					else Visit(oldArray[index], newArray[index], field);
 				}
 			}
-			else changes.Add(new("Changed", path, before?.ToJsonString() ?? "null", after?.ToJsonString() ?? "null"));
+			else changes.Add(new("Changed", path, Display(before), Display(after)));
 		}
 		Visit(Parse(original), Parse(proposed), "Library");
 		return changes;
