@@ -68,7 +68,10 @@ internal sealed class TemplateAttributeRow : INotifyPropertyChanged, IDataErrorI
 			Choices.AddRange(schema.Choices);
 			if (schema.IsNullable) Choices.Insert(0, new TemplateDomainChoice(JsonSerializer.SerializeToElement<object>(null), "(Null)"));
 			_selectedChoice = Choices.FirstOrDefault(choice => choice.Matches(value));
-			_storeDescription = value.ValueKind != JsonValueKind.Number && (_selectedChoice == null || string.Equals(value.ToString(), _selectedChoice.Description, StringComparison.OrdinalIgnoreCase));
+			// An unset default has no existing representation to preserve.
+			_storeDescription = value.ValueKind == JsonValueKind.Null ||
+				(value.ValueKind != JsonValueKind.Number && (_selectedChoice == null ||
+					string.Equals(value.ToString(), _selectedChoice.Description, StringComparison.OrdinalIgnoreCase)));
 			_storeStringCode = value.ValueKind == JsonValueKind.String && !_storeDescription;
 			if (_selectedChoice == null)
 			{

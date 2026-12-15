@@ -1,5 +1,11 @@
 # Release notes
 
+## 3.5.18
+
+- **Field search.** In Edit Template, the **Search fields** box filters available default attributes by alias or schema name. Press **Down** to open the matching fields.
+- **Domain values.** Newly added coded-domain defaults save their descriptions, such as `600 A` for `LOAD_BREAK_AMPACITY`. Previously stored defaults retain their representation.
+- **Named draft dialogs.** Removing a draft and converting a shared checkout use standard ArcGIS Pro confirmations with **No** as the default.
+
 ## 3.5.15
 
 - **Template cards.** Standalone templates show their ID and useful name details without pipe separators. Group parts show their equipment name and original part number. Status badges sit on the right, with a below-text layout for narrow cards.

@@ -66,7 +66,78 @@
         <TabControl x:Name="DetailsTabs" Grid.Row="1" SelectionChanged="DetailsTabChanged">
           <TabItem x:Name="DefaultsTab" Header="Default Attributes">
             <Grid Margin="8"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-              <StackPanel><Grid Margin="0,0,0,6"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><ComboBox x:Name="AvailableFields" Text="Choose an attribute to add..." ItemsSource="{Binding SelectedPart.AvailableFields}" DisplayMemberPath="DisplayName" IsEditable="True" IsReadOnly="True" IsTextSearchEnabled="True" TextSearch.TextPath="DisplayName" ToolTip="Choose a field from this part's dataset to include as a default." AutomationProperties.Name="Available attributes"/><Button Grid.Column="1" Click="AddAttribute" Style="{StaticResource EditorIconButton}" Margin="6,0,0,0" ToolTip="Add the chosen attribute to this template." AutomationProperties.Name="Add default attribute"><Image Source="{DynamicResource GenericAddGreen16}" Width="16" Height="16"/></Button><Button Grid.Column="2" Click="RemoveAttribute" Style="{StaticResource EditorIconButton}" Margin="6,0,0,0" ToolTip="Remove the selected default from the template; source features are unchanged." AutomationProperties.Name="Remove default attribute"><Image Source="{DynamicResource GenericDeleteRed16}" Width="16" Height="16"/></Button></Grid><CheckBox Content="Show _Not Applicable fields" IsChecked="{Binding ShowNotApplicableFields}" Margin="0,0,0,6" ToolTip="Hidden fields retain their stored default values."/><ScrollViewer x:Name="SchemaScroll" MaxHeight="58" VerticalScrollBarVisibility="Auto" Margin="0,0,0,8"><TextBlock Text="{Binding SchemaStatus}" TextWrapping="Wrap" Foreground="{DynamicResource Esri_TextStyleSubduedBrush}"/></ScrollViewer></StackPanel>
+              <StackPanel>
+                <Grid Margin="0,0,0,6">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="1.6*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                  </Grid.ColumnDefinitions>
+                  <Grid Margin="0,0,6,0">
+                    <TextBox x:Name="AttributeSearch" VerticalContentAlignment="Center" PreviewKeyDown="AttributeSearchKeyDown"
+                             Text="{Binding SelectedPart.AttributeSearchText, UpdateSourceTrigger=PropertyChanged, FallbackValue=''}"
+                             ToolTip="Type a field alias or name. Press Down to open the matching fields."
+                             AutomationProperties.Name="Search available attributes"/>
+                    <TextBlock Margin="6,0" VerticalAlignment="Center" IsHitTestVisible="False" TextTrimming="CharacterEllipsis"
+                               Text="Search fields" Foreground="{DynamicResource Esri_TextStyleSubduedBrush}">
+                      <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                          <Setter Property="Visibility" Value="Collapsed"/>
+                          <Style.Triggers>
+                            <DataTrigger Binding="{Binding Text, ElementName=AttributeSearch}" Value="">
+                              <Setter Property="Visibility" Value="Visible"/>
+                            </DataTrigger>
+                          </Style.Triggers>
+                        </Style>
+                      </TextBlock.Style>
+                    </TextBlock>
+                  </Grid>
+                  <Grid Grid.Column="1">
+                    <ComboBox x:Name="AvailableFields" ItemsSource="{Binding SelectedPart.AvailableFields}" DisplayMemberPath="DisplayName"
+                              TextSearch.TextPath="DisplayName" IsTextSearchEnabled="True"
+                              ToolTip="Choose a field to include as a default." AutomationProperties.Name="Available attributes"/>
+                    <TextBlock Margin="6,0,24,0" VerticalAlignment="Center" IsHitTestVisible="False" TextTrimming="CharacterEllipsis"
+                               Foreground="{DynamicResource Esri_TextStyleSubduedBrush}">
+                      <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                          <Setter Property="Text" Value="Choose an attribute"/>
+                          <Setter Property="Visibility" Value="Collapsed"/>
+                          <Style.Triggers>
+                            <DataTrigger Binding="{Binding HasItems, ElementName=AvailableFields}" Value="False">
+                              <Setter Property="Text" Value="No matching fields"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding SelectedIndex, ElementName=AvailableFields}" Value="-1">
+                              <Setter Property="Visibility" Value="Visible"/>
+                            </DataTrigger>
+                          </Style.Triggers>
+                        </Style>
+                      </TextBlock.Style>
+                    </TextBlock>
+                  </Grid>
+                  <Button Grid.Column="2" Click="AddAttribute" Margin="6,0,0,0"
+                          ToolTip="Add the chosen attribute to this template." AutomationProperties.Name="Add default attribute">
+                    <Button.Style>
+                      <Style TargetType="Button" BasedOn="{StaticResource EditorIconButton}">
+                        <Style.Triggers>
+                          <DataTrigger Binding="{Binding SelectedIndex, ElementName=AvailableFields}" Value="-1">
+                            <Setter Property="IsEnabled" Value="False"/>
+                          </DataTrigger>
+                        </Style.Triggers>
+                      </Style>
+                    </Button.Style>
+                    <Image Source="{DynamicResource GenericAddGreen16}" Width="16" Height="16"/>
+                  </Button>
+                  <Button Grid.Column="3" Click="RemoveAttribute" Style="{StaticResource EditorIconButton}" Margin="6,0,0,0"
+                          ToolTip="Remove the selected default from the template; source features are unchanged." AutomationProperties.Name="Remove default attribute">
+                    <Image Source="{DynamicResource GenericDeleteRed16}" Width="16" Height="16"/>
+                  </Button>
+                </Grid>
+                <CheckBox Content="Show _Not Applicable fields" IsChecked="{Binding ShowNotApplicableFields}" Margin="0,0,0,6" ToolTip="Hidden fields retain their stored default values."/>
+                <ScrollViewer x:Name="SchemaScroll" MaxHeight="58" VerticalScrollBarVisibility="Auto" Margin="0,0,0,8">
+                  <TextBlock Text="{Binding SchemaStatus}" TextWrapping="Wrap" Foreground="{DynamicResource Esri_TextStyleSubduedBrush}"/>
+                </ScrollViewer>
+              </StackPanel>
               <DataGrid x:Name="AttributeGrid" Grid.Row="1" ItemsSource="{Binding SelectedPart.AttributeRows}" AutoGenerateColumns="False" IsReadOnly="False" CanUserAddRows="False" CanUserDeleteRows="False" HeadersVisibility="Column" SelectionMode="Single" EnableRowVirtualization="True" Style="{DynamicResource Esri_DataGrid}" CellStyle="{StaticResource AttributeCell}" ColumnHeaderStyle="{DynamicResource Esri_DataGridColumnHeader}" ToolTip="{Binding SchemaStatus}" AutomationProperties.HelpText="{Binding SchemaStatus}" AutomationProperties.Name="Edit default attribute values">
                 <DataGrid.RowStyle><Style TargetType="DataGridRow" BasedOn="{StaticResource Esri_DataGridRow}"><Style.Triggers><MultiDataTrigger><MultiDataTrigger.Conditions><Condition Binding="{Binding IsNotApplicable}" Value="True"/><Condition Binding="{Binding DataContext.ShowNotApplicableFields, RelativeSource={RelativeSource AncestorType=DataGrid}}" Value="False"/></MultiDataTrigger.Conditions><Setter Property="Visibility" Value="Collapsed"/></MultiDataTrigger></Style.Triggers></Style></DataGrid.RowStyle>
                 <DataGrid.Columns>

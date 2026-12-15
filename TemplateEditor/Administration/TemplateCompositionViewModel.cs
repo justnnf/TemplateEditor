@@ -98,7 +98,32 @@ internal sealed class CapturedTemplatePart : INotifyPropertyChanged
 			return _attributeRows;
 		}
 	}
-	public IEnumerable<TemplateFieldSchema> AvailableFields => FieldSchemas.Values.Where(field => field.CanUseAsDefault && !AttributeRows.Any(row => string.Equals(row.Field, field.Name, StringComparison.OrdinalIgnoreCase))).OrderBy(field => field.Alias ?? field.Name, StringComparer.OrdinalIgnoreCase);
+	private string _attributeSearchText = "";
+	public string AttributeSearchText
+	{
+		get => _attributeSearchText;
+		set
+		{
+			if (_attributeSearchText == value) return;
+			_attributeSearchText = value;
+			PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(AttributeSearchText)));
+			PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(AvailableFields)));
+		}
+	}
+	public IEnumerable<TemplateFieldSchema> AvailableFields
+	{
+		get
+		{
+			string search = AttributeSearchText?.Trim() ?? "";
+			bool Matches(string text) => search.Length == 1
+				? text?.StartsWith(search, StringComparison.OrdinalIgnoreCase) == true
+				: text?.Contains(search, StringComparison.OrdinalIgnoreCase) == true;
+			return FieldSchemas.Values
+				.Where(field => (search.Length == 0 || Matches(field.Alias) || Matches(field.Name)) && field.CanUseAsDefault &&
+					!AttributeRows.Any(row => string.Equals(row.Field, field.Name, StringComparison.OrdinalIgnoreCase)))
+				.OrderBy(field => field.Alias ?? field.Name, StringComparer.OrdinalIgnoreCase);
+		}
+	}
 	public void AddAttribute(TemplateFieldSchema field)
 	{
 		if (field == null || !FieldSchemas.TryGetValue(field.Name, out var actual) || !actual.CanUseAsDefault) throw new ArgumentException("Choose an editable field from the matching map dataset.");

@@ -97,6 +97,13 @@ internal sealed partial class TemplateCompositionWindow : ProWindow
 	private void ZoomPreviewOut(object sender, RoutedEventArgs args) { LayoutPreview.ZoomBy(0.8); LayoutPreview.Focus(); }
 	private void FitPreview(object sender, RoutedEventArgs args) { LayoutPreview.FitAll(); LayoutPreview.Focus(); }
 	private void FocusPreviewPart(object sender, RoutedEventArgs args) { LayoutPreview.FocusSelected(); LayoutPreview.Focus(); }
+	private void AttributeSearchKeyDown(object sender, System.Windows.Input.KeyEventArgs args)
+	{
+		if (args.Key != System.Windows.Input.Key.Down || !AvailableFields.HasItems) return;
+		AvailableFields.Focus();
+		AvailableFields.IsDropDownOpen = true;
+		args.Handled = true;
+	}
 	private void AddAttribute(object sender, RoutedEventArgs args)
 	{
 		try { _draft.SelectedPart?.AddAttribute(AvailableFields.SelectedItem as TemplateFieldSchema); ValidationMessage.Text = "Field added. Set its default value before saving."; }

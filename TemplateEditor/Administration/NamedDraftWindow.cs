@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Data;
+using ProMessageBox = ArcGIS.Desktop.Framework.Dialogs.MessageBox;
 using ProWindow = ArcGIS.Desktop.Framework.Controls.ProWindow;
 
 namespace TemplateEditor.Administration;
@@ -106,9 +107,9 @@ internal sealed class NamedDraftWindow : ProWindow
         {
             string input = name.Text;
             bool fromCheckout = workspace.HasCheckout;
-            if (fromCheckout && DialogService.Show($"Move your saved checkout edits into '{input.Trim()}'? This releases the shared checkout and opens the named draft. Check in from Named Drafts when you are ready to share the edits.",
-                "Convert shared checkout", new DialogButtonChoice("Cancel", MessageBoxResult.Cancel, isPrimary: true, isCancel: true),
-                new DialogButtonChoice("Create draft", MessageBoxResult.Yes)) != MessageBoxResult.Yes) return;
+            if (fromCheckout && ProMessageBox.Show(this,
+                $"Move your saved checkout edits into '{input.Trim()}'? This releases the shared checkout and opens the named draft. Check in from Named Drafts when you are ready to share the edits.",
+                "Convert shared checkout", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
             await Run(async () =>
             {
                 await Task.Run(() => workspace.Create(input, fromCheckout));
@@ -124,9 +125,9 @@ internal sealed class NamedDraftWindow : ProWindow
         remove.Click += async (_, _) =>
         {
             if (busy || drafts.SelectedItem is not NamedDraft selected || selected.Id == workspace.Active?.Id) return;
-            var choice = DialogService.Show($"Remove '{selected.Name}' from this computer? Any edits that haven't been checked in will be discarded. Shared saves and published releases stay available.",
-                "Remove named draft", new DialogButtonChoice("Cancel", MessageBoxResult.Cancel, isPrimary: true, isCancel: true),
-                new DialogButtonChoice("Remove draft", MessageBoxResult.Yes));
+            var choice = ProMessageBox.Show(this,
+                $"Remove '{selected.Name}' from this computer? Any edits that haven't been checked in will be discarded. Shared saves and published releases stay available.",
+                "Remove named draft", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
             if (choice != MessageBoxResult.Yes) return;
             await Run(async () => await Task.Run(() => workspace.Remove(selected))
                 ? $"Draft '{selected.Name}' removed."

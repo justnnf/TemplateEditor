@@ -67,6 +67,47 @@ public sealed class TemplateEditorSchemaTests
     }
 
     [Fact]
+    public void AttributeSearchFindsAliasesAndFieldNamesAmongEligibleDefaults()
+    {
+        var part = new CapturedTemplatePart { DefaultsJson = "{\"LIMIT_A\":200}" };
+        var ampacity = new TemplateFieldSchema { Name = "LOAD_BREAK_AMPACITY", Alias = "Switch rating" };
+        var location = new TemplateFieldSchema { Name = "SITE", Alias = "Location" };
+        part.ApplyFieldSchemas(Schemas(ampacity, location, new TemplateFieldSchema { Name = "INSTALL_DATE", Alias = "Installed" },
+            new TemplateFieldSchema { Name = "LIMIT_A" }, new TemplateFieldSchema { Name = "LOCKED", IsEditable = false }));
+
+        part.AttributeSearchText = "l";
+        Assert.Equal(new[] { location, ampacity }, part.AvailableFields);
+        part.AttributeSearchText = " ampacity ";
+        Assert.Same(ampacity, Assert.Single(part.AvailableFields));
+        part.AttributeSearchText = "rating";
+        Assert.Same(ampacity, Assert.Single(part.AvailableFields));
+        part.AttributeSearchText = "unknown";
+        Assert.Empty(part.AvailableFields);
+        part.AttributeSearchText = "";
+        Assert.Equal(3, part.AvailableFields.Count());
+    }
+
+    [Fact]
+    public void AddingACodedFieldInEditTemplateSavesTheDomainDescription()
+    {
+        var document = TemplateConfigDocument.FromUtf8(Encoding.UTF8.GetBytes(
+            "{\"SimpleTemplates\":[{\"Name\":\"Switch\",\"DefaultFieldValues\":{\"existing\":600}}],\"GroupTemplates\":[]}"));
+        var session = new TemplateEditSession(document, new DisplayTemplate { Name = "Switch" });
+        var part = session.Draft.Parts[0];
+        var ampacity = Domain("LOAD_BREAK_AMPACITY", "Load Break Ampacity", (200, "200 A"), (600, "600 A"));
+        part.ApplyFieldSchemas(Schemas(ampacity, Domain("existing", "Existing", (600, "600 A"))));
+
+        part.AddAttribute(ampacity);
+        var row = part.AttributeRows.Single(item => item.Field == ampacity.Name);
+        Assert.Equal(JsonValueKind.Null, row.ReadValue().ValueKind);
+        row.SelectedChoice = row.Choices.Single(choice => choice.Description == "600 A");
+
+        var saved = session.Apply().ReadConfig().SimpleTemplates[0].DefaultFieldValues;
+        Assert.Equal("600 A", ((JsonElement)saved[ampacity.Name]).GetString());
+        Assert.Equal(600, ((JsonElement)saved["existing"]).GetInt32());
+    }
+
+    [Fact]
     public void NewExistingTemplateFieldsUseSchemaValidationAndAssetIdentityCannotBeRemoved()
     {
         var part = new CapturedTemplatePart { DefaultsJson = "{\"ASSETGROUP\":1}" };

@@ -65,7 +65,8 @@ Administration adds an **Admin** badge and library status to the existing librar
 - Choose fixed geometry or free draw. Free draw uses captured features for defaults and associations while geometry follows the placement sketch. Fixed capture requires supported geometry in a projected map.
 - Suggested names follow identifying attributes while **Auto** is enabled. Typing a custom name turns Auto off. Existing template and simple-part names can also be edited.
 - Right-click **Edit Template** to change names, descriptions, template types, defaults and parts. Choose an existing template type or enter a new one.
-- Default inputs use aliases and subtype-specific domains from the active map. Add fields from the map schema; initial capture-field preferences do not limit available defaults. Not Applicable values can be hidden.
+- In **Default Attributes**, use **Search fields** to filter available fields by alias or schema name. Press **Down** to open the matching fields, select one, and click **+** to add it. The picker uses the active map schema, including fields outside your capture preferences.
+- Default inputs use subtype-specific domains from the active map. New coded-domain defaults save the selected description, such as `600 A` for **Load Break Ampacity**. Existing coded defaults keep their storage format. **Not Applicable** values can be hidden.
 - Reorder parts, choose the origin or remove a part. Removing a part also removes its internal associations and its simple definition if no group still uses it. Pan and zoom the preview and resize the parts pane.
 
 ### Manage Templates
@@ -105,9 +106,9 @@ Named drafts are local copies of a portable shared working library. Select the s
 2. **Review check-in** compares your draft with its starting point and the latest shared save. Changes to different templates merge automatically. If both copies changed the same template, compare the original, shared and draft values, then choose which copy to keep. If the shared save changes during the review, start the review again.
 3. **Check in draft** saves the reviewed result to the shared SQLite library. Leave **Keep the draft open after check-in** checked to continue editing from that merged save, or clear it to return to the shared library.
 4. To send changes to editors, return to the shared library, check it out, and choose **Publish current working copy** in **Library History and Publishing**. Use the shared checkout for retirement and archive restore as well.
-5. When you finish with a draft, close it, select it in **Named Drafts**, and choose **Remove draft**. This discards the local copy and any edits you haven’t checked in. Checked-in revisions and published releases remain available in Library History.
+5. When you finish with a draft, close it, select it in **Named Drafts**, and choose **Remove draft**. Select **Yes** in the ArcGIS Pro confirmation to discard the local copy and any edits you haven’t checked in. Checked-in revisions and published releases remain available in Library History.
 
-If you already have a shared checkout, **Convert checkout to draft** carries over its saved edits and releases the checkout. Check in first if the checkout has new publication or retirement records. If the shared library has moved ahead of a retained checkout, use **Working Library > Save and release** to preserve a recovery copy.
+If you already have a shared checkout, choose **Convert checkout to draft** and select **Yes** in the ArcGIS Pro confirmation to carry over the saved edits and release the checkout. Check in first if the checkout has new publication or retirement records. If the shared library has moved ahead of a retained checkout, use **Working Library > Save and release** to preserve a recovery copy.
 
 ## Review and publish
 
