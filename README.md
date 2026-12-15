@@ -1,4 +1,4 @@
-# Template Editor 3.4.31
+# Template Editor 3.5.0
 
 Template Editor is an ArcGIS Pro 3.5.9 add-in for placing configured utility templates from a JSON configuration file. It supports simple feature templates, grouped template layouts, non-spatial table records, placement previews, line splitting, parallel copy workflows, and Utility Network association prompts.
 
@@ -6,7 +6,9 @@ The template library opens in a narrow left sidebar tabbed with ArcGIS Pro's Con
 
 The add-in does not ship with a customer-specific template configuration. Each user or team selects their own template JSON and can generate their own optional association-rule JSON from the active map.
 
-## Current release: 3.4.31
+## Current release: 3.5.0
+
+Active development continues on [`Version-3.5`](https://github.com/justnnf/TemplateEditor/tree/Version-3.5). Version 3.5.0 starts this development line from the 3.4.31 feature and compatibility baseline.
 
 See [release notes](RELEASE_NOTES.md) for the complete update since 3.4.4 and [the publishing threading audit](docs/publishing-threading-audit.md) for workflow checks and their limits.
 
@@ -24,11 +26,12 @@ The files under `TemplateCreationSupportingFiles` are historical authoring input
 
 | Version | Main changes | Editor | Administration |
 | --- | --- | --- | --- |
+| 3.5.0 | Start the Version-3.5 development line; retain the 3.4.31 compatibility baseline | [Download](Release/Editor/TemplateEditor.ArcPro.3.5.v.3.5.0.esriAddinX) | [Download](Release/Administration/TemplateAdministration.ArcPro.3.5.v.3.5.0.esriAddinX) |
 | 3.4.31 | SQLite dependency compatibility with ArcFM Editor XI | [Download](Release/Editor/TemplateEditor.ArcPro.3.5.v.3.4.31.esriAddinX) | [Download](Release/Administration/TemplateAdministration.ArcPro.3.5.v.3.4.31.esriAddinX) |
 | 3.4.30 | Bulk default attributes with domain-aware inputs and shared-part review | [Download](Release/Editor/TemplateEditor.ArcPro.3.5.v.3.4.30.esriAddinX) | [Download](Release/Administration/TemplateAdministration.ArcPro.3.5.v.3.4.30.esriAddinX) |
 | 3.4.29 | Library Health and template-level publication summaries | [Download](Release/Editor/TemplateEditor.ArcPro.3.5.v.3.4.29.esriAddinX) | [Download](Release/Administration/TemplateAdministration.ArcPro.3.5.v.3.4.29.esriAddinX) |
 
-Use 3.4.31 for current installations, especially alongside the reported ArcFM Editor XI version. Earlier packages are retained for version-specific testing; install only one edition at a time. [Release notes](RELEASE_NOTES.md) describe each release, validation results and remaining live Pro checks. Working-library saves do not publish production JSON.
+Use 3.5.0 for current installations. It retains the SQLite dependency alignment introduced in 3.4.31 for the reported ArcFM Editor XI version. Earlier packages are retained for version-specific testing; install only one edition at a time. [Release notes](RELEASE_NOTES.md) describe each release, validation results and remaining live Pro checks. Working-library saves do not publish production JSON.
 
 ## Requirements
 
@@ -65,7 +68,7 @@ dotnet build TemplateEditor.csproj -c Release
 
 Personal preferences are in **Project > Options > Template Editor > Appearance & feedback** and **Find Asset**. The **Templates** dockpane menu opens **Template Settings** for template source and placement configuration. Choose **Session Overrides** to open the **Attribute Overrides** tab directly. Placement Test is off by default; enable it under **Project > Options > Template Editor > Advanced**, then reopen Template Settings.
 
-Every normal build also copies the package to `Release/<edition>` with the version from `TemplateEditor.csproj`. For version 3.4.31, the standard package is `Release/Editor/TemplateEditor.ArcPro.3.5.v.3.4.31.esriAddinX`. A Debug build also installs the add-in locally by default; pass `-p:AutoDeployArcGISAddIn=false` to build Debug without installing it.
+Every normal build also copies the package to `Release/<edition>` with the version from `TemplateEditor.csproj`. For version 3.5.0, the standard package is `Release/Editor/TemplateEditor.ArcPro.3.5.v.3.5.0.esriAddinX`. A Debug build also installs the add-in locally by default; pass `-p:AutoDeployArcGISAddIn=false` to build Debug without installing it.
 
 Use an explicit MSBuild target when needed:
 
@@ -91,8 +94,8 @@ dotnet build TemplateEditor.csproj -c Release -p:AddInEdition=Administration
 Outputs, restore files, WPF intermediates, and packaging staging folders are
 isolated by edition under `bin/<edition>` and `obj/<edition>`. Release packages are:
 
-- `Release/Editor/TemplateEditor.ArcPro.3.5.v.3.4.31.esriAddinX`
-- `Release/Administration/TemplateAdministration.ArcPro.3.5.v.3.4.31.esriAddinX`
+- `Release/Editor/TemplateEditor.ArcPro.3.5.v.3.5.0.esriAddinX`
+- `Release/Administration/TemplateAdministration.ArcPro.3.5.v.3.5.0.esriAddinX`
 
 Both packages retain the existing add-in GUID, assembly name, DAML registrations,
 and user-settings location. Install one edition at a time: Administration replaces

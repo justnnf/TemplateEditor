@@ -1,3 +1,15 @@
+# Template Editor and Template Administration 3.5.0
+
+Released December 14, 2026.
+
+- Start the `Version-3.5` development branch from the 3.4.31 baseline and update the shared add-in version to **3.5.0**.
+- Retain the existing authoring, library health, publication summaries, bulk maintenance and SQLite/ArcFM compatibility settings. The ArcGIS Pro SDK target remains unchanged.
+- No working-library migration, production JSON conversion or new placement behavior is introduced by this version bump. Actual ArcFM coexistence verification remains pending.
+
+Packages: [Editor 3.5.0](Release/Editor/TemplateEditor.ArcPro.3.5.v.3.5.0.esriAddinX) and [Administration 3.5.0](Release/Administration/TemplateAdministration.ArcPro.3.5.v.3.5.0.esriAddinX). Install one edition at a time.
+
+---
+
 # Template Editor and Template Administration 3.4.31
 
 Released December 14, 2026.
