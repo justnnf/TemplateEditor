@@ -71,6 +71,7 @@ Administration adds an **Admin** badge and library status to the existing librar
 - Default inputs use subtype-specific domains from the active map. New coded-domain defaults save the selected description, such as `600 A` for **Load Break Ampacity**. Existing coded defaults keep their storage format. **Not Applicable** values can be hidden.
 - Attribute values such as `G&W ELECTRIC` stay readable in Edit Template, change review, and newly written library JSON. The add-in also reads older JSON escapes such as `\u0026` as their original characters.
 - Reorder parts, choose the origin or remove a part. Removing a part also removes its internal associations and its simple definition if no group still uses it. Pan and zoom the preview and resize the parts pane.
+- When you save a group edit, the review tracks the original parts, associations, and template definitions. It lists removals and actual edits, including any geometry or association changes from choosing a new origin.
 
 ### Manage Templates
 

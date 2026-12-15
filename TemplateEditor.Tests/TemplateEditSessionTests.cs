@@ -311,13 +311,17 @@ public sealed class TemplateEditSessionTests
         var original = Document(); var session = new TemplateEditSession(original, Group());
         session.Draft.SelectedPart = session.Draft.Parts[1]; Assert.True(session.Draft.CanRemove);
         session.Draft.RemoveCommand.Execute(null);
-        var result = session.Apply(); var config = result.ReadConfig();
+        var (result, changes) = session.ApplyForReview(); var config = result.ReadConfig();
         Assert.Equal(new[] { 1, 3 }, config.GroupTemplates[0].SimpleTemplates.Select(part => part.FeatureId));
         Assert.Empty(config.GroupTemplates[0].Associations);
         Assert.Equal(2, config.SimpleTemplates.Count);
         var resolved = TemplateCache.ResolveGroupParts(config.SimpleTemplates, config.GroupTemplates);
         Assert.Equal(3, ((JsonElement)resolved[config.GroupTemplates[0].SimpleTemplates[1]].DefaultFieldValues["value"]).GetInt32());
         Assert.Equal("Anchor", resolved[config.GroupTemplates[1].SimpleTemplates[0]].Name);
+        Assert.Collection(changes,
+            change => { Assert.Equal("Removed", change.Action); Assert.Equal("Library / SimpleTemplates [2] Same", change.Field); },
+            change => { Assert.Equal("Removed", change.Action); Assert.Equal("Library / GroupTemplates [1] G / SimpleTemplates [2] Same", change.Field); },
+            change => { Assert.Equal("Removed", change.Action); Assert.Equal("Library / GroupTemplates [1] G / Associations [1]", change.Field); });
         Assert.Contains("Related associations removed: 1", session.SharedChangesMessage());
         Assert.Contains("Simple definitions no longer used", session.SharedChangesMessage());
         Assert.Contains("1.00e+0", Encoding.UTF8.GetString(result.GetUtf8())); Assert.False(original.HasChanges);
@@ -333,13 +337,17 @@ public sealed class TemplateEditSessionTests
         var session = new TemplateEditSession(doc, Group());
         session.Draft.SelectedPart = session.Draft.Parts[0]; Assert.True(session.Draft.CanRemove);
         session.Draft.RemoveCommand.Execute(null);
-        var config = session.Apply().ReadConfig(); var group = config.GroupTemplates[0];
+        var (result, changes) = session.ApplyForReview();
+        var config = result.ReadConfig(); var group = config.GroupTemplates[0];
         Assert.Equal(new[] { 1, 2 }, group.SimpleTemplates.Select(part => part.FeatureId));
         Assert.Equal(new[] { 0d, 0d }, group.SimpleTemplates[0].Location);
         Assert.Equal(new[] { 2d, 0d }, group.SimpleTemplates[1].Location);
         var association = Assert.Single(group.Associations);
         Assert.Equal(1, association.FromFeatureId); Assert.Equal(2, association.ToFeatureId);
         Assert.Equal(3, association.FromTerminal); Assert.Equal(4, association.ToTerminal);
+        Assert.Single(changes, change => change.Action == "Removed" && change.Field.EndsWith("Associations [1]"));
+        Assert.Contains(changes, change => change.Action == "Changed" && change.Field.EndsWith("Associations [2] / FromFeatureId") && change.Before == "2" && change.After == "1");
+        Assert.DoesNotContain(changes, change => change.Field.Contains(" / FromTerminal") || change.Field.Contains(" / ToTerminal"));
         Assert.Contains("new origin", session.SharedChangesMessage());
         Assert.Equal(new[] { 0d, 0d }, config.GroupTemplates[1].SimpleTemplates[0].Location);
         Assert.Contains(config.SimpleTemplates, definition => definition.Name == "Anchor");

@@ -1,5 +1,9 @@
 # Release notes
 
+## 3.5.21
+
+- **Save review after removing a group part.** The review matches surviving parts, associations, and definitions to their original entries. Removing a part shows the removals and any real edits, even when later entries shift position in the library.
+
 ## 3.5.20
 
 - **Placement timing.** Added opt-in diagnostics for template activation, preview geometry and overlays, association candidate searches, map focus, and target prompts. Prompt timing ends when the controls load or render. See [Placement timing](docs/development.md#placement-timing) for setup.

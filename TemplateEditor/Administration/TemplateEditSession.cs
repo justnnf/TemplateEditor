@@ -95,7 +95,18 @@ internal sealed class TemplateEditSession
 		};
 	}
 
-	public TemplateConfigDocument Apply()
+	public TemplateConfigDocument Apply() => Apply(null);
+
+	public (TemplateConfigDocument Document, IReadOnlyList<TemplateValueChange> Changes) ApplyForReview()
+	{
+		var originalArrayIndices = new Dictionary<string, int[]>();
+		var proposed = Apply(originalArrayIndices);
+		return (proposed, proposed.HasChanges
+			? TemplateChangeReview.Compare(_document, proposed, originalArrayIndices)
+			: Array.Empty<TemplateValueChange>());
+	}
+
+	private TemplateConfigDocument Apply(Dictionary<string, int[]> originalArrayIndices)
 	{
 		if (_groupIndex >= 0 && Draft.Name != Text(_item, "Name")) throw new ArgumentException("Group names are retained. Rename individual simple templates in Layout & Associations.");
 		var renames = DefinitionRenames();
@@ -146,17 +157,33 @@ internal sealed class TemplateEditSession
 				if (idMap[association.FromFeatureId] != association.FromFeatureId) result.SetValue(_pointer + $"/Associations/{index}/FromFeatureId", idMap[association.FromFeatureId]);
 				if (idMap[association.ToFeatureId] != association.ToFeatureId) result.SetValue(_pointer + $"/Associations/{index}/ToFeatureId", idMap[association.ToFeatureId]);
 			}
-			if (!Draft.MembershipChanged) result.ReorderArray(_pointer + "/SimpleTemplates", Draft.Parts.Select(part => part.OriginalReferenceIndex).ToArray());
 		}
 		if (_groupIndex >= 0 && Draft.MembershipChanged)
 		{
 			var retained = Draft.Parts.Select(part => part.OriginalFeatureId).ToHashSet();
 			var associations = _config.GroupTemplates[_groupIndex].Associations;
-			if (associations != null) result.RetainArrayEntries(_pointer + "/Associations", Enumerable.Range(0, associations.Count).Where(index => retained.Contains(associations[index].FromFeatureId) && retained.Contains(associations[index].ToFeatureId)).ToArray());
-			result.RetainArrayEntries(_pointer + "/SimpleTemplates", Draft.Parts.Select(part => part.OriginalReferenceIndex).ToArray());
+			if (associations != null)
+			{
+				string path = _pointer + "/Associations";
+				var order = Enumerable.Range(0, associations.Count)
+					.Where(index => retained.Contains(associations[index].FromFeatureId) && retained.Contains(associations[index].ToFeatureId)).ToArray();
+				result.RetainArrayEntries(path, order);
+				originalArrayIndices?.Add(path, order);
+			}
+		}
+		if (_groupIndex >= 0 && (Draft.LayoutChanged || Draft.MembershipChanged))
+		{
+			string path = _pointer + "/SimpleTemplates";
+			var order = Draft.Parts.Select(part => part.OriginalReferenceIndex).ToArray();
+			if (Draft.MembershipChanged) result.RetainArrayEntries(path, order);
+			else result.ReorderArray(path, order);
+			originalArrayIndices?.Add(path, order);
 		}
 		if (renames.Count > 0 || Draft.LayoutChanged || Draft.MembershipChanged)
-			PreserveRepeatedDefinitionAssignments(result, renames, UnusedRemovedDefinitions());
+		{
+			var order = PreserveRepeatedDefinitionAssignments(result, renames, UnusedRemovedDefinitions());
+			originalArrayIndices?.Add("/SimpleTemplates", order);
+		}
 		return result;
 	}
 
@@ -245,7 +272,7 @@ internal sealed class TemplateEditSession
 			.Where(definition => !stillUsed.Contains(definition)).Select(definition => _config.SimpleTemplates.IndexOf(definition)).ToHashSet();
 	}
 
-	private void PreserveRepeatedDefinitionAssignments(TemplateConfigDocument result, IReadOnlyDictionary<int, string> renames, HashSet<int> removedDefinitions)
+	private int[] PreserveRepeatedDefinitionAssignments(TemplateConfigDocument result, IReadOnlyDictionary<int, string> renames, HashSet<int> removedDefinitions)
 	{
 		var referencesByGroup = _config.GroupTemplates.Select((group, index) => index == _groupIndex && (Draft.LayoutChanged || Draft.MembershipChanged)
 			? Draft.Parts.Select(part => group.SimpleTemplates[part.OriginalReferenceIndex])
@@ -273,6 +300,7 @@ internal sealed class TemplateEditSession
 				int actual = current != null && resolved.TryGetValue(current, out var assigned) ? order[edited.SimpleTemplates.IndexOf(assigned)] : -1;
 				if (actual != expected) throw new ArgumentException("This change would reassign a repeated or unresolved simple-template reference. Repair the ambiguous library references before editing this group.");
 			}
+		return order;
 	}
 
 	private static void SetText(TemplateConfigDocument result, string pointer, JsonElement item, string name, string value)

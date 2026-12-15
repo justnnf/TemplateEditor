@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -522,9 +523,10 @@ internal static class TemplateAdministrationService
 				if (!string.Equals(ConfiguredPath(), path, StringComparison.OrdinalIgnoreCase))
 					throw new IOException("The configured library changed while this window was open. Close the editor and reopen the template.");
 				TemplateConfigDocument edited;
+				IReadOnlyList<TemplateValueChange> changes = null;
 				if (session != null)
 				{
-					edited = session.Apply();
+					(edited, changes) = session.ApplyForReview();
 				}
 				else
 				{
@@ -535,7 +537,7 @@ internal static class TemplateAdministrationService
 				savedChanges = edited.HasChanges;
 				if (savedChanges)
 				{
-					if (!await ReviewAsync(document, edited, Application.Current.Windows.OfType<TemplateCompositionWindow>().FirstOrDefault() ?? FrameworkApplication.Current.MainWindow, session != null ? session.SharedChangesMessage() ?? "" : (model.IsFreeDraw ? "Free draw: captured coordinates are omitted. Spatial parts use the new placement sketch; attributes and internal associations are retained." : "Fixed geometry: captured shapes and relative positions are retained."))) return false;
+					if (!await ReviewAsync(document, edited, Application.Current.Windows.OfType<TemplateCompositionWindow>().FirstOrDefault() ?? FrameworkApplication.Current.MainWindow, session != null ? session.SharedChangesMessage() ?? "" : (model.IsFreeDraw ? "Free draw: captured coordinates are omitted. Spatial parts use the new placement sketch; attributes and internal associations are retained." : "Fixed geometry: captured shapes and relative positions are retained."), changes: changes)) return false;
 				}
 				await Task.Run(() => edited.Save(session?.RevisionNote ?? "Create template: " + model.Name));
 				savedMessage = TemplateWorkingLibrary.SavedMessage(edited, "Template saved.");
