@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using System.Linq;
 
 namespace TemplateEditor;
@@ -22,6 +24,46 @@ public class DisplayTemplateChild
 	public string Description { get; set; }
 
 	public int FeatureId { get; set; }
+
+	internal int? ContainerFeatureId { get; private set; }
+
+	internal static void SetContainment(IReadOnlyList<DisplayTemplateChild> parts, IEnumerable<AssociationObject> associations)
+	{
+		if (associations == null) return;
+		var uniqueIds = parts.GroupBy(part => part.FeatureId).Where(group => group.Count() == 1)
+			.Select(group => group.Key).ToHashSet();
+		var parents = associations.Where(link => link != null &&
+			string.Equals(link.Type?.Trim(), "Containment", StringComparison.OrdinalIgnoreCase) &&
+			link.FromFeatureId != link.ToFeatureId && uniqueIds.Contains(link.FromFeatureId) && uniqueIds.Contains(link.ToFeatureId))
+			.Select(link => (Child: link.ToFeatureId, Parent: link.FromFeatureId)).Distinct()
+			.GroupBy(link => link.Child).Where(group => group.Count() == 1)
+			.ToDictionary(group => group.Key, group => group.Single().Parent);
+
+		foreach (var part in parts)
+		{
+			if (!parents.TryGetValue(part.FeatureId, out int parent)) continue;
+			// A chain that cannot reach a root is displayed flat so every part stays accessible.
+			var visited = new HashSet<int> { part.FeatureId };
+			int ancestor = parent;
+			while (visited.Add(ancestor))
+			{
+				if (!parents.TryGetValue(ancestor, out ancestor))
+				{
+					part.ContainerFeatureId = parent;
+					break;
+				}
+			}
+		}
+	}
+
+	internal DisplayTemplate ToBrowseTemplate(DisplayTemplate group) => new()
+	{
+		Status = Status, LibraryTemplateId = LibraryTemplateId, LibraryStatus = LibraryStatus,
+		LibraryStatusDetail = LibraryStatusDetail, RetirementId = RetirementId, PlacementKind = PlacementKind,
+		Name = Name, TemplateType = TemplateType, Description = Description, IsGroupChild = true,
+		ParentTemplateName = group.Name, ParentLibraryTemplateId = group.LibraryTemplateId,
+		FeatureId = FeatureId, SketchType = SketchType
+	};
 
 	public string SketchType { get; set; }
 

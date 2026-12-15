@@ -79,6 +79,7 @@ internal sealed partial class SqliteWorkingLibrary
                     old.Resolved.TryGetValue(reference, out var definition);
                     display.ChildTemplates.Add(new DisplayTemplateChild { Name = reference.Name, FeatureId = reference.FeatureId, SketchType = reference.SketchType, ParentTemplateName = source.Name, ParentLibraryTemplateId = id, Status = definition?.Status, TemplateType = definition?.TemplateType, Description = definition?.Description, PlacementKind = TemplatePlacementKinds.ForReference(reference, definition), LibraryTemplateId = definition == null ? null : old.Ids["SimpleTemplates"][old.Config.SimpleTemplates.IndexOf(definition)], RetirementId = record.Id, LibraryStatus = "Retired", LibraryStatusDetail = "Archived group part. Restore the group before placing. Its shared definition may still be active in another group." });
                 }
+                DisplayTemplateChild.SetContainment(display.ChildTemplates, source.Associations);
                 display.PlacementKind = TemplatePlacementKinds.Combine(display.ChildTemplates.Select(child => child.PlacementKind));
             }
             else

@@ -179,14 +179,7 @@ public class EditorDockpaneView : UserControl
 #if TEMPLATE_ADMINISTRATION
 		var adminIndicator = new Administration.AdministrationIndicator { Margin = new Thickness(0, 0, 0, 6) };
 		adminIndicator.SetBinding(Administration.AdministrationIndicator.StatusProperty, new Binding(nameof(EditorDockpaneViewModel.AdministrationStatus)));
-		var adminHeader = new StackPanel(); adminHeader.Children.Add(adminIndicator);
-		var lifecycleRow = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
-		var lifecycleFilter = new ComboBox { MinWidth = 110, Height = 24, VerticalContentAlignment = VerticalAlignment.Center, ToolTip = "Filter by working-library lifecycle status. All states includes retired templates." };
-		lifecycleFilter.SetBinding(ItemsControl.ItemsSourceProperty, new Binding(nameof(EditorDockpaneViewModel.LifecycleFilters)));
-		lifecycleFilter.SetBinding(Selector.SelectedItemProperty, new Binding(nameof(EditorDockpaneViewModel.LifecycleFilter)) { Mode = BindingMode.TwoWay });
-		AutomationProperties.SetName(lifecycleFilter, "Template lifecycle status filter");
-		lifecycleRow.Children.Add(new Label { Content = "_Library state", Target = lifecycleFilter, VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(0, 0, 8, 0) }); lifecycleRow.Children.Add(lifecycleFilter);
-		adminHeader.Children.Add(lifecycleRow); grid.Children.Add(adminHeader);
+		grid.Children.Add(adminIndicator);
 		grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 #endif
 		Grid grid2 = new Grid
@@ -201,10 +194,12 @@ public class EditorDockpaneView : UserControl
 		};
 		searchFrame.SetResourceReference(Border.BorderBrushProperty, "Esri_BorderBrush");
 		searchFrame.SetResourceReference(Border.BackgroundProperty, "Esri_ControlBackgroundBrush");
+		grid2.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 		grid2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 		grid2.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 		grid2.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 		grid2.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+		grid2.Children.Add(CreateSearchFilterButton());
 		TextBox searchBox = new TextBox
 		{
 			Padding = (compact ? new Thickness(24.0, 3.0, 4.0, 3.0) : new Thickness(28.0, 5.0, 4.0, 5.0)),
@@ -222,28 +217,28 @@ public class EditorDockpaneView : UserControl
 			UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged
 		});
 		searchBox.SetBinding(AutomationProperties.HelpTextProperty, new Binding("TemplateCount"));
+		Grid.SetColumn(searchBox, 1);
 		grid2.Children.Add(searchBox);
 		Button searchIcon = new Button
 		{
 			Content = "⌕",
-			Foreground = GetMutedForegroundBrush(),
 			Width = compact ? 22 : 26,
 			Padding = new Thickness(0),
 			BorderThickness = new Thickness(0),
-			Background = Brushes.Transparent,
+			Style = CreateSearchActionButtonStyle(),
 			HorizontalAlignment = HorizontalAlignment.Left,
 			VerticalAlignment = VerticalAlignment.Stretch,
 			ToolTip = "Search templates"
 		};
 		AutomationProperties.SetName(searchIcon, "Search templates");
 		ToolTipService.SetInitialShowDelay(searchIcon, 1200);
+		Grid.SetColumn(searchIcon, 1);
 		grid2.Children.Add(searchIcon);
-		searchIcon.SetResourceReference(Control.ForegroundProperty, "Esri_TextStyleSubduedBrush");
 		TextBlock placeholder = new TextBlock
 		{
 			Text = "Search Templates",
 			FontStyle = FontStyles.Italic,
-			TextTrimming = TextTrimming.None,
+			TextTrimming = TextTrimming.CharacterEllipsis,
 			Foreground = GetMutedForegroundBrush(),
 			Margin = new Thickness(compact ? 24.0 : 28.0, 0.0, 4.0, 0.0),
 			VerticalAlignment = VerticalAlignment.Center,
@@ -271,6 +266,7 @@ public class EditorDockpaneView : UserControl
 		{
 			UpdatePlaceholderVisibility();
 		};
+		Grid.SetColumn(placeholder, 1);
 		grid2.Children.Add(placeholder);
 		placeholder.SetResourceReference(TextBlock.ForegroundProperty, "Esri_TextStyleSubduedBrush");
 		TextBlock resultCount = new TextBlock
@@ -283,7 +279,7 @@ public class EditorDockpaneView : UserControl
 		};
 		resultCount.SetBinding(TextBlock.TextProperty, new Binding("TemplateCount"));
 		resultCount.SetResourceReference(TextBlock.ForegroundProperty, "Esri_TextStyleSubduedBrush");
-		Grid.SetColumn(resultCount, 1);
+		Grid.SetColumn(resultCount, 2);
 		grid2.Children.Add(resultCount);
 		Button button = new Button
 		{
@@ -306,7 +302,7 @@ public class EditorDockpaneView : UserControl
 		button.Click += (_, _) => searchBox.Focus();
 		button.SetBinding(ButtonBase.CommandProperty, new Binding("ClearSearchCommand"));
 		button.Style = CreateClearSearchButtonStyle();
-		Grid.SetColumn(button, 2);
+		Grid.SetColumn(button, 3);
 		grid2.Children.Add(button);
 		Button recentSearches = new Button
 		{
@@ -315,7 +311,7 @@ public class EditorDockpaneView : UserControl
 			Padding = new Thickness(0),
 			Margin = new Thickness(0),
 			BorderThickness = new Thickness(1, 0, 0, 0),
-			Style = CreateSearchDropdownButtonStyle(),
+			Style = CreateSearchActionButtonStyle(),
 			ToolTip = "Recent template searches"
 		};
 		ToolTipService.SetInitialShowDelay(recentSearches, 1200);
@@ -335,7 +331,7 @@ public class EditorDockpaneView : UserControl
 		recentSearches.Content = chevron;
 		recentSearches.SetResourceReference(Control.BorderBrushProperty, "Esri_BorderBrush");
 		AutomationProperties.SetName(recentSearches, "Recent template searches");
-		Grid.SetColumn(recentSearches, 3);
+		Grid.SetColumn(recentSearches, 4);
 		grid2.Children.Add(recentSearches);
 		void RecordSearch()
 		{
@@ -508,6 +504,71 @@ public class EditorDockpaneView : UserControl
 		{
 			placeholder.Visibility = ((!string.IsNullOrWhiteSpace(searchBox.Text) || searchBox.IsKeyboardFocusWithin) ? Visibility.Collapsed : Visibility.Visible);
 		}
+	}
+
+	private Button CreateSearchFilterButton()
+	{
+		var icon = new System.Windows.Shapes.Path
+		{
+			Data = Geometry.Parse("M 1,2 L 15,2 L 10,8 L 10,14 L 6,12 L 6,8 Z"), Width = 15, Height = 14,
+			StrokeThickness = 1.4, Stretch = Stretch.Uniform, VerticalAlignment = VerticalAlignment.Center
+		};
+		icon.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "Esri_TextControlBrush");
+		var count = new TextBlock { Margin = new Thickness(3, 0, 0, 0), FontSize = 10, VerticalAlignment = VerticalAlignment.Center };
+		count.SetResourceReference(TextBlock.ForegroundProperty, "Esri_TextCaptionActiveBrush");
+		count.SetBinding(TextBlock.TextProperty, new Binding(nameof(EditorDockpaneViewModel.ActiveSearchFilterText)));
+		var content = new StackPanel { Orientation = Orientation.Horizontal };
+		content.Children.Add(icon);
+		content.Children.Add(count);
+		var button = new Button
+		{
+			MinWidth = 28, Padding = new Thickness(5, 0, 5, 0), BorderThickness = new Thickness(0, 0, 1, 0),
+			Style = CreateSearchActionButtonStyle(), Content = content, ToolTip = "Search filters"
+		};
+		button.SetResourceReference(Control.BorderBrushProperty, "Esri_BorderBrush");
+		AutomationProperties.SetName(button, "Template search filters");
+		var menu = new ContextMenu { Placement = PlacementMode.Bottom, PlacementTarget = button };
+		button.ContextMenu = menu;
+		menu.Opened += (_, _) =>
+		{
+			menu.Items.Clear();
+			if (DataContext is not EditorDockpaneViewModel model) return;
+			var filters = model.SearchFilters;
+			void Add(string title, string current, Action<string> choose, params (string Label, string Value)[] options)
+			{
+				bool IsSelected(string value) => string.Equals(value, current, StringComparison.OrdinalIgnoreCase);
+				var group = new MenuItem { Header = title + "  ·  " + options.FirstOrDefault(option => IsSelected(option.Value)).Label };
+				foreach (var (label, value) in options)
+				{
+					var item = new MenuItem { Header = label, IsCheckable = true, IsChecked = IsSelected(value) };
+					item.Click += (_, _) => choose(value);
+					group.Items.Add(item);
+				}
+				menu.Items.Add(group);
+			}
+			Add("Status", filters.Status, value => model.SetSearchFilters(filters with { Status = value }),
+				("Use settings (" + model.DefaultPublicationFilter + ")", "Use settings"),
+				("All statuses", "All statuses"), ("Active", "Active"), ("Obsolete", "Obsolete"));
+#if TEMPLATE_ADMINISTRATION
+			Add("Library state", filters.LibraryState, value => model.SetSearchFilters(filters with { LibraryState = value }),
+				("All states", "All states"), ("Published", "Published"), ("Working", "Working"), ("Retired", "Retired"));
+#endif
+			var categories = model.SearchCategories.Concat(new[] { filters.Category }).Distinct(StringComparer.OrdinalIgnoreCase)
+				.OrderBy(category => category, StringComparer.OrdinalIgnoreCase)
+				.Select(category => (TemplateSearchFilters.CategoryLabel(category), category)).ToArray();
+			Add("Category", filters.Category, value => model.SetSearchFilters(filters with { Category = value }), categories);
+			Add("Template kind", filters.Kind, value => model.SetSearchFilters(filters with { Kind = value }),
+				("Any kind", "Any kind"), ("Standalone", "Standalone"), ("Groups", "Groups"));
+			Add("Placement", filters.Placement, value => model.SetSearchFilters(filters with { Placement = value }),
+				("Any placement", "Any placement"), ("Points", "Points"), ("Lines", "Lines"),
+				("Polygons", "Polygons"), ("Table records", "Table records"), ("Mixed geometry", "Mixed geometry"));
+			menu.Items.Add(new Separator());
+			var reset = new MenuItem { Header = "Reset search filters", IsEnabled = filters != TemplateSearchFilters.Default };
+			reset.Click += (_, _) => model.SetSearchFilters(TemplateSearchFilters.Default);
+			menu.Items.Add(reset);
+		};
+		button.Click += (_, _) => menu.IsOpen = !menu.IsOpen;
+		return button;
 	}
 
 	private UIElement CreateTemplateListHost(bool compact, bool sidebar)
@@ -1615,7 +1676,7 @@ public class EditorDockpaneView : UserControl
 		return radioButton;
 	}
 
-	private static Style CreateSearchDropdownButtonStyle()
+	private static Style CreateSearchActionButtonStyle()
 	{
 		Style style = new Style(typeof(Button));
 		style.Setters.Add(new Setter(Control.BackgroundProperty, Brushes.Transparent));

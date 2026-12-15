@@ -26,7 +26,10 @@ The add-in does not include a customer template library. Missing configurations 
 - Browse by template type, search by name or description, or use **Recents** and **Favourites**. Nested types appear as folders.
 - Icons distinguish points, lines, polygons, table records and combinations within groups.
 - Expand a group to place one part; select the group to place its parts together.
-- **Active** and **Obsolete** are publication flags. Choose their visibility in Settings. Obsolete templates remain placeable.
+- Standalone cards show the template ID and useful details from its name. Group parts lead with the equipment name and original part number. Cards display the name segments without pipe separators. Status badges sit on the right and move below the text in narrow cards.
+- Parts nest under their configured containers, with the containment count on the container's metadata row. Uncontained parts stay at the group level. Search opens the group and container branches needed to reveal matching parts. Only containment affects the card hierarchy.
+- Use **Search filters** next to the search field to combine category, publication status, template kind and placement type with your search. Pick a parent category to include its subcategories. A group matches a placement filter if it contains that type of part. Administration also offers **Library state** in the same dropdown.
+- **Active** and **Obsolete** are publication flags. Template Settings sets the default visibility. The search dropdown can override it for the current session, and **Reset search filters** returns to the settings default. Obsolete templates remain placeable.
 - Right-click for continuous placement, attribute overrides, mirroring and placement at an offset.
 - Use compact layout for a denser library view. The pane can be docked alongside Contents.
 
@@ -144,4 +147,4 @@ The optional rule catalog can be generated from the active map. Its default loca
 
 Logs: `%LOCALAPPDATA%\TemplateEditor\template-editor.log`.
 
-See [Development](docs/development.md) for build instructions and validation guidance. Original Excel, toolbox and FME files under `TemplateCreationSupportingFiles` are reference material and regression fixtures, not installed production configuration.
+See [Development](docs/development.md) for build and validation guidance and [Release notes](RELEASE_NOTES.md) for recent changes. The original Excel, toolbox and FME files under `TemplateCreationSupportingFiles` serve as references and regression fixtures.

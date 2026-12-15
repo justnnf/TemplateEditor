@@ -16,12 +16,20 @@ internal class EditorDockpaneViewModel : DockPane
 
 	internal const string ReadyPlacementStatus = "Ready. Select a template to place.";
 
-	private string _publicationFilter = "All statuses";
-#if TEMPLATE_ADMINISTRATION
-	private string _lifecycleFilter = "All states";
-	public string[] LifecycleFilters { get; } = new[] { "All states", "Published", "Working", "Retired" };
-	public string LifecycleFilter { get => _lifecycleFilter; set { if (_lifecycleFilter == value) return; _lifecycleFilter = value; DeactivateTemplate(); FilterTemplates(); NotifyPropertyChanged(() => LifecycleFilter); } }
-#endif
+	private string _defaultPublicationFilter = "All statuses";
+	internal TemplateSearchFilters SearchFilters { get; private set; } = TemplateSearchFilters.Default;
+	internal string DefaultPublicationFilter => _defaultPublicationFilter;
+	internal IEnumerable<string> SearchCategories => TemplateSearchFilters.CategoryOptions(
+		(_allTemplates ?? Enumerable.Empty<DisplayTemplate>()).Concat(GetCurrentViewTemplates()));
+	public int ActiveSearchFilterCount => SearchFilters.ActiveCount(_defaultPublicationFilter);
+	public string ActiveSearchFilterText => ActiveSearchFilterCount > 0 ? ActiveSearchFilterCount.ToString() : "";
+
+	internal void SetSearchFilters(TemplateSearchFilters filters)
+	{
+		if (SearchFilters == filters) return;
+		SearchFilters = filters;
+		FilterTemplates();
+	}
 
 	private List<DisplayTemplate> _simpleTemplates;
 
@@ -46,9 +54,9 @@ internal class EditorDockpaneViewModel : DockPane
 
 	private readonly HashSet<string> _expandedTypeGroups = new(StringComparer.OrdinalIgnoreCase);
 
-	private readonly HashSet<string> _collapsedTypeGroupsDuringSearch = new(StringComparer.OrdinalIgnoreCase);
+	private readonly HashSet<string> _collapsedBrowseNodesDuringSearch = new(StringComparer.OrdinalIgnoreCase);
 
-	private readonly HashSet<string> _expandedGroupTemplatesDuringSearch = new(StringComparer.OrdinalIgnoreCase);
+	private readonly HashSet<string> _expandedBrowseNodesDuringSearch = new(StringComparer.OrdinalIgnoreCase);
 
 	private string _sortField = "Name";
 
@@ -82,8 +90,9 @@ internal class EditorDockpaneViewModel : DockPane
 		{
 			if (HasSearchText)
 			{
-				return $"No templates match “{SearchText.Trim()}”";
+				return ActiveSearchFilterCount > 0 ? $"No templates match “{SearchText.Trim()}” with these filters." : $"No templates match “{SearchText.Trim()}”";
 			}
+			if (ActiveSearchFilterCount > 0) return "No templates match these filters. Use Search filters to change or reset them.";
 			if (_showFavouriteTemplates)
 			{
 				return "No favourite templates yet\nRight-click a template to add it to Favourites.";
@@ -245,8 +254,8 @@ internal class EditorDockpaneViewModel : DockPane
 		set
 		{
 			_searchText = value ?? string.Empty;
-			_collapsedTypeGroupsDuringSearch.Clear();
-			_expandedGroupTemplatesDuringSearch.Clear();
+			_collapsedBrowseNodesDuringSearch.Clear();
+			_expandedBrowseNodesDuringSearch.Clear();
 			FilterTemplates();
 			NotifyPropertyChanged<string>((Expression<Func<string>>)(() => SearchText));
 			NotifyPropertyChanged<bool>((Expression<Func<bool>>)(() => HasSearchText));
@@ -665,8 +674,8 @@ internal class EditorDockpaneViewModel : DockPane
 		bool searching = GetSearchTerms(_searchText).Length > 0;
 		if (searching)
 		{
-			if (header.IsExpanded) _collapsedTypeGroupsDuringSearch.Add(header.Name);
-			else _collapsedTypeGroupsDuringSearch.Remove(header.Name);
+			if (header.IsExpanded) _collapsedBrowseNodesDuringSearch.Add(header.Name);
+			else _collapsedBrowseNodesDuringSearch.Remove(header.Name);
 		}
 		else if (!_expandedTypeGroups.Add(header.Name))
 			_expandedTypeGroups.Remove(header.Name);
@@ -727,7 +736,7 @@ internal class EditorDockpaneViewModel : DockPane
 		// templates that are only children of groups. The dockpane keeps separate
 		// lists so the tabs can show the user the right level of detail.
 		TemplateConfig templateConfig = AddinConfiguration.ReloadTemplates();
-		_publicationFilter = AddinConfiguration.Settings?.TemplateStatusFilter ?? "All statuses";
+		_defaultPublicationFilter = AddinConfiguration.Settings?.TemplateStatusFilter ?? "All statuses";
 		TemplateConfig templateConfig2 = templateConfig;
 		if (templateConfig2.SimpleTemplates == null)
 		{
@@ -908,7 +917,7 @@ internal class EditorDockpaneViewModel : DockPane
 
 	private static List<DisplayTemplateChild> CreateChildTemplates(GroupTemplate groupTemplate)
 	{
-		return (from template in (groupTemplate.SimpleTemplates ?? new List<SimpleTemplateReference>()).Select(delegate (SimpleTemplateReference templateReference)
+		var parts = (from template in (groupTemplate.SimpleTemplates ?? new List<SimpleTemplateReference>()).Select(delegate (SimpleTemplateReference templateReference)
 			{
 				SimpleTemplate value = TemplateCache.GetSimpleTemplate(templateReference);
 				return new DisplayTemplateChild
@@ -925,15 +934,13 @@ internal class EditorDockpaneViewModel : DockPane
 			})
 				orderby template.FeatureId
 				select template).ThenBy<DisplayTemplateChild, string>((DisplayTemplateChild template) => template.Name, StringComparer.OrdinalIgnoreCase).ToList();
+		DisplayTemplateChild.SetContainment(parts, groupTemplate.Associations);
+		return parts;
 	}
 
 	private void FilterTemplates()
 	{
-		IEnumerable<DisplayTemplate> enumerable = GetCurrentViewTemplates();
-		if (_publicationFilter != "All statuses") enumerable = enumerable.Where(item => item.PublicationStatus == _publicationFilter);
-#if TEMPLATE_ADMINISTRATION
-		if (_lifecycleFilter != "All states") enumerable = enumerable.Where(item => item.LibraryStateCaption == _lifecycleFilter);
-#endif
+		IEnumerable<DisplayTemplate> enumerable = GetCurrentViewTemplates().Where(item => SearchFilters.Matches(item, _defaultPublicationFilter));
 		string[] searchTerms = GetSearchTerms(_searchText);
 		if (searchTerms.Length != 0)
 		{
@@ -953,6 +960,7 @@ internal class EditorDockpaneViewModel : DockPane
 			: Templates.Any(template => string.Equals(template.UniqueKey, selectedTemplate?.UniqueKey, StringComparison.OrdinalIgnoreCase));
 		if (selectedTemplate != null && (_showTypeView || selectedTemplate.IsGroupChild) && !selectionVisible)
 		{
+			_activationVersion++;
 			_selectedTemplate = null;
 			AddinConfiguration.ClearSelectedTemplate();
 			NotifyPropertyChanged<DisplayTemplate>((Expression<Func<DisplayTemplate>>)(() => SelectedTemplate));
@@ -966,6 +974,8 @@ internal class EditorDockpaneViewModel : DockPane
 		NotifyPropertyChanged<string>((Expression<Func<string>>)(() => TemplateCount));
 		NotifyPropertyChanged<bool>((Expression<Func<bool>>)(() => HasTemplates));
 		NotifyPropertyChanged<string>((Expression<Func<string>>)(() => EmptyStateMessage));
+		NotifyPropertyChanged(() => ActiveSearchFilterCount);
+		NotifyPropertyChanged(() => ActiveSearchFilterText);
 		NotifyPropertyChanged<string>((Expression<Func<string>>)(() => PlacementOptionsStatus));
 		NotifyPropertyChanged<string>((Expression<Func<string>>)(() => ConfigurationHealthStatus));
 		NotifyFooterStatus();
@@ -987,7 +997,7 @@ internal class EditorDockpaneViewModel : DockPane
 					path += "/" + segment;
 					if (!folders.TryGetValue(path, out TemplateBrowseNode folder))
 					{
-						folder = new TemplateBrowseNode(segment, path, null, IsBrowseNodeExpanded(path, searchTerms), false, OnBrowseNodeExpansionChanged);
+						folder = new TemplateBrowseNode(segment, path, null, IsBrowseNodeExpanded(path, searchTerms, true), false, OnBrowseNodeExpansionChanged);
 						folders.Add(path, folder);
 						siblings.Add(folder);
 					}
@@ -996,21 +1006,17 @@ internal class EditorDockpaneViewModel : DockPane
 				}
 			}
 			string templateKey = "template:" + template.UniqueKey;
-			bool expanded = searchTerms.Count > 0
-				? _expandedGroupTemplatesDuringSearch.Contains(templateKey)
-				: _expandedTypeGroups.Contains(templateKey);
+			Predicate<DisplayTemplateChild> partMatches = searchTerms.Count > 0 && !MatchesTemplateText(template, searchTerms)
+				? child => MatchesChildSearchTerms(template, child, searchTerms)
+				: null;
+			var parts = TemplateBrowseNode.BuildParts(template, partMatches,
+				(key, autoExpand) => IsBrowseNodeExpanded(key, searchTerms, autoExpand),
+				_selectedTemplate?.UniqueKey, OnBrowseNodeExpansionChanged);
 			TemplateBrowseNode templateNode = new(template.DisplayName, templateKey, template,
-				expanded,
+				IsBrowseNodeExpanded(templateKey, searchTerms, partMatches != null && parts.Count > 0),
 				string.Equals(template.UniqueKey, _selectedTemplate?.UniqueKey, StringComparison.OrdinalIgnoreCase), OnBrowseNodeExpansionChanged);
+			templateNode.Children.AddRange(parts);
 			siblings.Add(templateNode);
-			foreach (DisplayTemplateChild child in template.ChildTemplates ?? Enumerable.Empty<DisplayTemplateChild>())
-			{
-				if (searchTerms.Count > 0 && !MatchesSearchTerms(template, searchTerms) && !MatchesChildSearchTerms(template, child, searchTerms)) continue;
-				DisplayTemplate part = new() { Status = child.Status, LibraryTemplateId = child.LibraryTemplateId, LibraryStatus = child.LibraryStatus, LibraryStatusDetail = child.LibraryStatusDetail, RetirementId = child.RetirementId, PlacementKind = child.PlacementKind, Name = child.Name, TemplateType = child.TemplateType, Description = child.Description,
-					IsGroupChild = true, ParentTemplateName = template.Name, ParentLibraryTemplateId = template.LibraryTemplateId, FeatureId = child.FeatureId, SketchType = child.SketchType };
-				templateNode.Children.Add(new TemplateBrowseNode(part.DisplayName, "part:" + part.UniqueKey, part, false,
-					string.Equals(part.UniqueKey, _selectedTemplate?.UniqueKey, StringComparison.OrdinalIgnoreCase), null));
-			}
 		}
 		if (groupByType) SortBrowseNodes(roots);
 		return roots;
@@ -1018,27 +1024,31 @@ internal class EditorDockpaneViewModel : DockPane
 
 	private static IEnumerable<string> GetTypeSegments(DisplayTemplate template)
 	{
-		string[] segments = GetTypeGroupNameStatic(template).Split('|', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-		return segments.Length == 0 ? new[] { "Other" } : segments;
+		return TemplateSearchFilters.CategorySegments(template.TemplateType);
 	}
 
 	private static string GetTypeGroupNameStatic(DisplayTemplate template) =>
 		string.IsNullOrWhiteSpace(template?.TemplateType) ? "Other" : template.TemplateType.Trim();
 
-	private bool IsBrowseNodeExpanded(string key, IReadOnlyList<string> terms) =>
-		terms.Count > 0 ? !_collapsedTypeGroupsDuringSearch.Contains(key) : _expandedTypeGroups.Contains(key);
+	private bool IsBrowseNodeExpanded(string key, IReadOnlyList<string> terms, bool autoExpand) =>
+		terms.Count > 0
+			? !_collapsedBrowseNodesDuringSearch.Contains(key) && (autoExpand || _expandedBrowseNodesDuringSearch.Contains(key))
+			: _expandedTypeGroups.Contains(key);
 
 	private void OnBrowseNodeExpansionChanged(TemplateBrowseNode node, bool expanded)
 	{
 		if (GetSearchTerms(_searchText).Length > 0)
 		{
-			if (node.IsFolder)
+			if (expanded)
 			{
-				if (expanded) _collapsedTypeGroupsDuringSearch.Remove(node.PathKey);
-				else _collapsedTypeGroupsDuringSearch.Add(node.PathKey);
+				_collapsedBrowseNodesDuringSearch.Remove(node.PathKey);
+				_expandedBrowseNodesDuringSearch.Add(node.PathKey);
 			}
-			else if (expanded) _expandedGroupTemplatesDuringSearch.Add(node.PathKey);
-			else _expandedGroupTemplatesDuringSearch.Remove(node.PathKey);
+			else
+			{
+				_expandedBrowseNodesDuringSearch.Remove(node.PathKey);
+				_collapsedBrowseNodesDuringSearch.Add(node.PathKey);
+			}
 		}
 		else if (expanded) _expandedTypeGroups.Add(node.PathKey);
 		else _expandedTypeGroups.Remove(node.PathKey);
@@ -1046,6 +1056,7 @@ internal class EditorDockpaneViewModel : DockPane
 
 	private void ExpandSelectedBrowsePath(DisplayTemplate template)
 	{
+		var selectedPart = template?.IsGroupChild == true ? template : null;
 		if (template?.IsGroupChild == true)
 			template = _groupTemplates?.FirstOrDefault(parent => template.IsChildOf(parent));
 		if (template == null) return;
@@ -1056,6 +1067,13 @@ internal class EditorDockpaneViewModel : DockPane
 			_expandedTypeGroups.Add(path);
 		}
 		_expandedTypeGroups.Add("template:" + template.UniqueKey);
+		if (selectedPart == null) return;
+		var part = template.ChildTemplates.FirstOrDefault(child => child.FeatureId == selectedPart.FeatureId);
+		while (part?.ContainerFeatureId is int parentId)
+		{
+			part = template.ChildTemplates.FirstOrDefault(child => child.FeatureId == parentId);
+			if (part != null) _expandedTypeGroups.Add("part:" + part.ToBrowseTemplate(template).UniqueKey);
+		}
 	}
 
 	private static void UpdateBrowseSelection(IEnumerable<TemplateBrowseNode> nodes, string templateKey)
@@ -1175,10 +1193,10 @@ internal class EditorDockpaneViewModel : DockPane
 			viewModel.NotifyPropertyChanged<string>((Expression<Func<string>>)(() => viewModel.ConfigurationHealthStatus));
 			viewModel.NotifyFooterStatus();
 			string filter = AddinConfiguration.Settings?.TemplateStatusFilter ?? "All statuses";
-			if (viewModel._publicationFilter != filter)
+			if (viewModel._defaultPublicationFilter != filter)
 			{
-				viewModel._publicationFilter = filter;
-				viewModel.DeactivateTemplate(); viewModel.FilterTemplates();
+				viewModel._defaultPublicationFilter = filter;
+				viewModel.FilterTemplates();
 			}
 		}
 	}
@@ -1416,12 +1434,12 @@ internal class EditorDockpaneViewModel : DockPane
 				select term).Distinct<string>(StringComparer.OrdinalIgnoreCase).ToArray();
 	}
 
-	private static bool MatchesSearchTerms(DisplayTemplate template, IReadOnlyList<string> searchTerms)
-	{
-		string parentText = string.Join(" ", template.Name, template.TemplateType, template.Description);
-		return ContainsSearchTerms(parentText, searchTerms) ||
-			(template.ChildTemplates?.Any(child => MatchesChildSearchTerms(template, child, searchTerms)) ?? false);
-	}
+	private static bool MatchesSearchTerms(DisplayTemplate template, IReadOnlyList<string> searchTerms) =>
+		MatchesTemplateText(template, searchTerms) ||
+		(template.ChildTemplates?.Any(child => MatchesChildSearchTerms(template, child, searchTerms)) ?? false);
+
+	private static bool MatchesTemplateText(DisplayTemplate template, IReadOnlyList<string> searchTerms) =>
+		ContainsSearchTerms(string.Join(" ", template.Name, template.TemplateType, template.Description), searchTerms);
 
 	private static bool MatchesChildSearchTerms(DisplayTemplate parent, DisplayTemplateChild child, IReadOnlyList<string> searchTerms)
 	{

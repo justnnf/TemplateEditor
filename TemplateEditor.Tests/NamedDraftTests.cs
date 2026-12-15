@@ -1,9 +1,9 @@
+#if TEMPLATE_ADMINISTRATION
 using TemplateEditor.Administration;
 using Xunit;
 
 namespace TemplateEditor.Tests;
 
-#if TEMPLATE_ADMINISTRATION
 public class NamedDraftTests
 {
     private sealed class Files : IDisposable

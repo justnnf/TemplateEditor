@@ -5,6 +5,21 @@
   <UserControl.Resources>
     <BooleanToVisibilityConverter x:Key="VisibleWhenTrue"/>
     <local:InverseBooleanToVisibilityConverter x:Key="VisibleWhenFalse"/>
+    <local:TemplateCardBadgeDockConverter x:Key="TemplateCardBadgeDock"/>
+    <Style x:Key="TemplateCardBadgePanel" TargetType="WrapPanel">
+      <Setter Property="DockPanel.Dock"
+              Value="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType=DockPanel}, Converter={StaticResource TemplateCardBadgeDock}}"/>
+      <Setter Property="Margin" Value="0,2,0,0"/>
+      <Setter Property="HorizontalAlignment" Value="Left"/>
+      <Style.Triggers>
+        <Trigger Property="DockPanel.Dock" Value="Right">
+          <Setter Property="Orientation" Value="Vertical"/>
+          <Setter Property="Margin" Value="8,0,0,0"/>
+          <Setter Property="VerticalAlignment" Value="Center"/>
+          <Setter Property="HorizontalAlignment" Value="Right"/>
+        </Trigger>
+      </Style.Triggers>
+    </Style>
     <SolidColorBrush x:Key="BrowseSelectionBrush" Color="#C8B6D7F0"/>
     <SolidColorBrush x:Key="BrowseHoverBrush" Color="#88B6D7F0"/>
     <ControlTemplate x:Key="BrowseExpanderTemplate" TargetType="ToggleButton">
@@ -79,33 +94,42 @@
     <TreeView.ItemTemplate>
       <HierarchicalDataTemplate ItemsSource="{Binding Children}">
         <Border x:Name="Row" Background="Transparent" BorderBrush="Transparent" BorderThickness="1"
-                Padding="4,3" HorizontalAlignment="Stretch" ToolTip="{Binding Details}"
+                Padding="4,3" HorizontalAlignment="Stretch"
                 ToolTipService.InitialShowDelay="1200" ToolTipService.BetweenShowDelay="1200"
                 AutomationProperties.Name="{Binding Details}"
                 TextElement.Foreground="{DynamicResource Esri_TextControlBrush}">
+          <Border.ToolTip>
+            <ToolTip><TextBlock Text="{Binding PlacementTarget.DataContext.Details, RelativeSource={RelativeSource AncestorType=ToolTip}}" TextWrapping="Wrap" MaxWidth="340"/></ToolTip>
+          </Border.ToolTip>
           <Grid>
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="Auto"/>
               <ColumnDefinition Width="*"/>
-              <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
             <local:TemplateResourceImage ResourceKey="{Binding IconKey}" Width="16" Height="16" Margin="0,0,8,0" VerticalAlignment="Center" Visibility="{Binding IsFolder, Converter={StaticResource VisibleWhenTrue}}"/>
             <local:TemplatePlacementIcon Contents="{Binding Template.PlacementContents}" IsGroup="{Binding Template.HasChildTemplates}" Width="20" Height="20" Margin="0,0,6,0" VerticalAlignment="Center" Visibility="{Binding IsFolder, Converter={StaticResource VisibleWhenFalse}}"/>
-            <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="6,0,0,0">
-              <local:TemplateLifecycleBadge Status="{Binding Template.PublicationStatus}" ToolTip="{Binding Template.PublicationStatusDetail}"/>
-              <local:TemplateLifecycleBadge Status="{Binding Template.LibraryStateCaption}" ToolTip="{Binding Template.LibraryStatusDetail}" Margin="0,2,0,0"/>
-            </StackPanel>
             <StackPanel Grid.Column="1" Orientation="Horizontal"
                         Visibility="{Binding IsFolder, Converter={StaticResource VisibleWhenTrue}}">
               <TextBlock Text="{Binding Title}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
               <TextBlock Text="{Binding CountText}" VerticalAlignment="Center" Margin="6,0,0,0"
                          Foreground="{DynamicResource Esri_TextStyleSubduedBrush}"/>
             </StackPanel>
-            <StackPanel Grid.Column="1" Visibility="{Binding IsFolder, Converter={StaticResource VisibleWhenFalse}}">
-              <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-              <TextBlock Text="{Binding DescriptionText}" FontSize="10" TextWrapping="Wrap"
-                         Foreground="{DynamicResource Esri_TextStyleSubduedBrush}"/>
-            </StackPanel>
+            <DockPanel Grid.Column="1" Visibility="{Binding IsFolder, Converter={StaticResource VisibleWhenFalse}}">
+              <WrapPanel Style="{StaticResource TemplateCardBadgePanel}"
+                         Visibility="{Binding HasStatusBadges, Converter={StaticResource VisibleWhenTrue}}">
+                <local:TemplateLifecycleBadge Status="{Binding PublicationBadge}" ToolTip="{Binding Template.PublicationStatusDetail}" Margin="0,0,4,2" HorizontalAlignment="Right"/>
+                <local:TemplateLifecycleBadge Status="{Binding LibraryBadge}" ToolTip="{Binding Template.LibraryStatusDetail}" Margin="0,0,4,2" HorizontalAlignment="Right"/>
+              </WrapPanel>
+              <StackPanel>
+                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                <TextBlock Text="{Binding MetadataText}" FontSize="10" TextWrapping="Wrap"
+                           Visibility="{Binding HasMetadata, Converter={StaticResource VisibleWhenTrue}}"
+                           Foreground="{DynamicResource Esri_TextStyleSubduedBrush}"/>
+                <TextBlock Text="{Binding DescriptionText}" FontSize="10" TextWrapping="Wrap"
+                           Visibility="{Binding HasDescription, Converter={StaticResource VisibleWhenTrue}}"
+                           Foreground="{DynamicResource Esri_TextStyleSubduedBrush}"/>
+              </StackPanel>
+            </DockPanel>
           </Grid>
         </Border>
         <HierarchicalDataTemplate.Triggers>
