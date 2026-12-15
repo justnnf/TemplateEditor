@@ -1,12 +1,12 @@
 # Publishing and rollback threading audit
 
-Audited version: 3.4.28. No further production-code changes were needed.
+This document records publishing and rollback workflow checks and their limits.
 
 ## Code paths reviewed
 
 - TemplateAdministrationService.OpenReleasesAsync: entry from the library menu, release loading, prepare, validation, change review, publish, rollback, reconciliation, dockpane refresh and notifications.
 - ReleaseHistoryWindow: selection reads, async action handlers, errors, disabled/enabled state and modal completion.
-- ReleaseDetailsWindow: UI-thread snapshot of release name and notes before background preparation (the existing 3.4.28 fix).
+- ReleaseDetailsWindow: UI-thread snapshot of release name and notes before background preparation.
 - TemplateSaveReviewWindow: acknowledgement, validation blocking, cancellation and dialog completion remain on the UI thread.
 - CommonFunctions.ValidateConfigurationAsync: map/schema/geometry/association inspection uses QueuedTask; validation results are plain data; caller awaits before constructing the review UI.
 - WorkingReleases, SqliteWorkingLibrary and PortableWorkingLibrary: release background operations use plain records/bytes, file operations and locally scoped SQLite connections/transactions, without WPF controls. SQLite provider initialization and portable writer registry use locks.
@@ -35,6 +35,6 @@ The 10 WorkingReleaseTests also passed, covering exact bytes, rollback, staging 
 
 ## Limits and data safety
 
-The harness substitutes the ProWindow host and ArcGIS map validator. It tests actual service/dialog threading and SQLite behavior, but does not replace live ArcGIS Pro map/schema validation or native-host testing. No new add-in package is required; use 3.4.28.
+The harness substitutes the ProWindow host and ArcGIS map validator. It tests actual service/dialog threading and SQLite behavior, but does not replace live ArcGIS Pro map/schema validation or native-host testing.
 
 Every write performed by the workflow checks targeted a new temporary directory. No real working library or production config was published or modified by this audit.

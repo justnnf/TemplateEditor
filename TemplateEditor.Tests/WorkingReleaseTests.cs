@@ -39,6 +39,28 @@ public sealed class WorkingReleaseTests
         files.Library.Verify();
     }
     [Fact]
+    public void SuggestedNotesDescribeTheReviewedCopyAndCanBeEditedBeforePublication()
+    {
+        using var files = new Files();
+        byte[] before = File.ReadAllBytes(files.Source);
+        byte[] candidate = files.Edit("Edited");
+        var plan = files.Library.PreparePublication("Draft label", null);
+        string notes = plan.Summary.SuggestedNotes();
+        Assert.Contains("Updated Original to Edited", notes);
+        Assert.Single(files.Library.Releases());
+        Assert.Equal(before, File.ReadAllBytes(files.Source));
+        plan = plan with { Release = plan.Release with { Label = "Final label", Notes = notes + "\nReviewed by the administrator." } };
+        var published = files.Library.Publish(plan);
+        Assert.Equal("Final label", published.Label);
+        Assert.EndsWith("Reviewed by the administrator.", published.Notes);
+        Assert.NotNull(published.CompletedUtc);
+        Assert.Equal(candidate, File.ReadAllBytes(files.Source));
+        var baseline = files.Library.Releases().Single(item => item.State == "Baseline");
+        var republish = files.Library.PreparePublication("Earlier copy", null, baseline.Id);
+        Assert.StartsWith("Republish " + baseline.Version, republish.Summary.SuggestedNotes(baseline.Version));
+        Assert.Contains("Updated Edited to Original", republish.Summary.SuggestedNotes(baseline.Version));
+    }
+    [Fact]
     public void StaleWorkingOrProductionReviewCannotPublish()
     {
         using var files = new Files(); var plan = files.Library.PreparePublication("one", ""); files.Edit("Changed after review");

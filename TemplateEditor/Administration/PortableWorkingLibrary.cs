@@ -172,6 +172,39 @@ internal sealed class PortableWorkingLibrary : IDisposable
         CopyLibrary(new SqliteWorkingLibrary(EnsureSnapshot()), destination);
     }
     public void ReleaseRetainingRecovery() => Dispose();
+
+    internal void ConvertCheckoutToDraft(string sharedSnapshot, Action copyDraft)
+    {
+        // Resume takes the shared lock and verifies the retained checkout's starting file.
+        if (!IsCheckedOut) Resume();
+        var state = ReadState();
+        RequireClosedMaster(MasterPath);
+        if (Hash(MasterPath) != state.BaseHash || Hash(sharedSnapshot) != state.BaseHash)
+            throw new IOException("The shared library has changed. Your checkout is retained. Open Working Library to save a recovery copy.");
+
+        string stage = LocalPath + ".draft-conversion-" + Guid.NewGuid().ToString("N");
+        string backup = stage + ".previous";
+        try
+        {
+            File.Copy(sharedSnapshot, stage);
+            if (Hash(stage) != state.BaseHash) throw new IOException("The shared copy could not be verified.");
+            copyDraft();
+            File.Replace(stage, LocalPath, backup);
+            try { WriteState(state with { Token = null }); }
+            catch
+            {
+                // Keep the retained checkout usable if writing its new status fails.
+                File.Replace(backup, LocalPath, null);
+                throw;
+            }
+            Dispose();
+            try { File.Delete(backup); }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            { LogService.LogException("Could not clean up the checkout copy after draft conversion.", exception); }
+        }
+        finally { if (File.Exists(stage)) File.Delete(stage); }
+    }
+
     public void SaveAndReleaseRecovery(string recovery)
     {
         SaveRecoveryCopy(recovery);

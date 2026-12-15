@@ -30,7 +30,6 @@ internal class EditorDockpaneViewModel : DockPane
 	private List<DisplayTemplate> _allTemplates;
 
 	private DisplayTemplate _selectedTemplate;
-
 	private string _searchText = string.Empty;
 
 	private bool _showGroupTemplates;

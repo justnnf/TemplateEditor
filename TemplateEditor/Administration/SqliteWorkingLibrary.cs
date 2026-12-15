@@ -36,7 +36,11 @@ internal sealed partial class SqliteWorkingLibrary
 	{
 		SqliteRuntime.EnsureInitialized();
 		if (new Uri(DatabasePath).IsUnc || new DriveInfo(Path.GetPathRoot(DatabasePath)).DriveType == DriveType.Network) throw new IOException("Open shared working libraries through checkout, using a local snapshot.");
-		if (writable) PortableWorkingLibrary.AssertWritable(DatabasePath);
+		if (writable)
+		{
+			PortableWorkingLibrary.AssertWritable(DatabasePath);
+			NamedDraftWorkspace.AssertWritable(DatabasePath);
+		}
 		var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = DatabasePath, Mode = create ? SqliteOpenMode.ReadWriteCreate : writable ? SqliteOpenMode.ReadWrite : SqliteOpenMode.ReadOnly, ForeignKeys = true, Pooling = false, DefaultTimeout = 10 }.ToString());
 		try
 		{
@@ -224,6 +228,8 @@ internal sealed partial class SqliteWorkingLibrary
 	}
 	public void Save(TemplateConfigDocument document, string note, TemplateRetirementRecord retirement = null, RetiredTemplateEntry restore = null)
 	{
+		if ((retirement != null || restore != null) && NamedDraftWorkspace.IsDraft(DatabasePath))
+			throw new InvalidOperationException("Retire and restore templates from a shared checkout. Named drafts can edit the working template content.");
 		if (!document.IsWorkingLibrary || !string.Equals(document.WorkingDatabasePath, DatabasePath, StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("The document belongs to another working library.");
 		using var connection = Open(writable: true); using var transaction = connection.BeginTransaction();
 		long head = long.Parse(Meta(connection, "head_commit", transaction), CultureInfo.InvariantCulture);
@@ -265,6 +271,28 @@ internal sealed partial class SqliteWorkingLibrary
 			result.Add(new(DatabasePath, record, bytes, headHash == reader.GetString(3)));
 		}
 		return result.OrderByDescending(entry => entry.Record.RetiredAt).ToArray();
+	}
+	internal byte[] ReadSnapshotBytes(string snapshot)
+	{
+		using var connection = Open();
+		return ReadSnapshot(connection, snapshot);
+	}
+	internal void ValidateNamedDraftMerge(TemplateConfigDocument current, TemplateConfigDocument merged)
+	{
+		var before = current.WorkingState.EntryIds.Values.SelectMany(ids => ids).ToHashSet();
+		var after = merged.WorkingState.EntryIds.Values.SelectMany(ids => ids).ToHashSet();
+		if (!merged.HasChanges && !current.WorkingState.EntryIds.All(item => item.Value.SequenceEqual(merged.WorkingState.EntryIds[item.Key])))
+			throw new InvalidOperationException("This merge changes library identities without changing template content. Rename the conflicting draft template and review again.");
+		foreach (var retirement in Retirements().Where(item => item.Record.State == "Retired" && !item.Record.RestoredAt.HasValue))
+		{
+			var ids = SnapshotIds(retirement.Record.WorkingBeforeSnapshotId);
+			bool group = retirement.Kind == "Group";
+			string root = group ? ids["GroupTemplates"][retirement.Record.RemovedGroups.Single()] : ids["SimpleTemplates"][retirement.Record.RemovedDefinitions.Single()];
+			bool bringsBackRetiredPart = retirement.Record.RemovedDefinitions.Select(index => ids["SimpleTemplates"][index])
+				.Any(id => !before.Contains(id) && after.Contains(id));
+			if (before.Contains(root) != after.Contains(root) || bringsBackRetiredPart)
+				throw new InvalidOperationException($"'{retirement.Name}' is retired in the shared library. Keep the shared choice or restore it through Retired Templates before checking in.");
+		}
 	}
 	public RetiredTemplateEntry Hydrate(RetiredTemplateEntry entry)
 	{
@@ -319,7 +347,7 @@ internal sealed partial class SqliteWorkingLibrary
 	public void ExportPreview(string path)
 	{
 		path = Path.GetFullPath(path); var info = Info();
-		if (string.Equals(path, info.SourcePath, StringComparison.OrdinalIgnoreCase) || string.Equals(path, DatabasePath, StringComparison.OrdinalIgnoreCase) || Path.GetExtension(path).ToLowerInvariant() != ".json") throw new IOException("Preview export requires a separate new JSON file. Use Publish and Release History to publish production.");
+		if (string.Equals(path, info.SourcePath, StringComparison.OrdinalIgnoreCase) || string.Equals(path, DatabasePath, StringComparison.OrdinalIgnoreCase) || Path.GetExtension(path).ToLowerInvariant() != ".json") throw new IOException("Preview export requires a separate new JSON file. Use Library History and Publishing to publish production.");
 		Verify(); byte[] bytes = ReadDocument().GetUtf8(); AtomicFileService.WriteAllBytes(path, bytes, overwrite: false);
 	}
 	private const string Schema = """

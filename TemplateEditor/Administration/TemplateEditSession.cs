@@ -9,6 +9,7 @@ namespace TemplateEditor.Administration;
 /// <summary>Edits the exact definitions resolved by the placement cache, including repeated names.</summary>
 internal sealed class TemplateEditSession
 {
+	internal const string PartRemovalRevisionPrefix = "Remove group parts: ";
 	private readonly TemplateConfigDocument _document;
 	private readonly TemplateConfig _config;
 	private readonly JsonElement _json;
@@ -17,6 +18,7 @@ internal sealed class TemplateEditSession
 	private readonly string _pointer;
 	private readonly JsonElement _item;
 	public TemplateCompositionViewModel Draft { get; }
+	internal string RevisionNote => (Draft.MembershipChanged ? PartRemovalRevisionPrefix : "Edit template: ") + Draft.Name;
 
 	public TemplateEditSession(TemplateConfigDocument document, DisplayTemplate target)
 	{
@@ -59,7 +61,7 @@ internal sealed class TemplateEditSession
 			_item = _json.GetProperty("SimpleTemplates")[index];
 			capture.Parts.Add(CreatePart(index, -1, null));
 		}
-		capture.Notes.Add("Removing a part also removes its internal associations. Simple definitions are retained for other templates. Shared changes are identified before saving.");
+		capture.Notes.Add("Removing a part also removes its internal associations and any definition no longer used by a group. Shared changes are identified before saving.");
 		Draft = new TemplateCompositionViewModel(capture, isEditing: true)
 		{
 			IsEditingSimple = _groupIndex < 0, TemplateStatus = Text(_item, "Status"), Name = Text(_item, "Name"), Description = Text(_item, "Description"), Category = Text(_item, "TemplateType"), SourceLabel = document.SourcePath,
@@ -153,7 +155,8 @@ internal sealed class TemplateEditSession
 			if (associations != null) result.RetainArrayEntries(_pointer + "/Associations", Enumerable.Range(0, associations.Count).Where(index => retained.Contains(associations[index].FromFeatureId) && retained.Contains(associations[index].ToFeatureId)).ToArray());
 			result.RetainArrayEntries(_pointer + "/SimpleTemplates", Draft.Parts.Select(part => part.OriginalReferenceIndex).ToArray());
 		}
-		if (renames.Count > 0 || Draft.LayoutChanged || Draft.MembershipChanged) PreserveRepeatedDefinitionAssignments(result, renames);
+		if (renames.Count > 0 || Draft.LayoutChanged || Draft.MembershipChanged)
+			PreserveRepeatedDefinitionAssignments(result, renames, UnusedRemovedDefinitions());
 		return result;
 	}
 
@@ -186,7 +189,11 @@ internal sealed class TemplateEditSession
 			var retained = Draft.Parts.Select(part => part.OriginalFeatureId).ToHashSet();
 			var removed = _config.GroupTemplates[_groupIndex].SimpleTemplates.Where(part => !retained.Contains(part.FeatureId)).ToArray();
 			int associations = (_config.GroupTemplates[_groupIndex].Associations ?? new()).Count(item => !retained.Contains(item.FromFeatureId) || !retained.Contains(item.ToFeatureId));
-			removal = $"Remove {removed.Length} parts and {associations} related associations from this group:\n" + string.Join("\n", removed.Select(part => part.Name)) + "\n\nSimple definitions and other groups are retained." + (Draft.OriginChanged ? " Remaining parts are rebased to the new origin and association IDs are updated." : " Remaining geometry and part IDs are retained.");
+			var unused = UnusedRemovedDefinitions();
+			removal = $"Group parts removed: {removed.Length}. Related associations removed: {associations}.\n" + string.Join("\n", removed.Select(part => part.Name));
+			if (unused.Count > 0)
+				removal += "\n\nSimple definitions no longer used by any group will be removed from the working templates:\n" + string.Join("\n", unused.OrderBy(index => index).Select(index => _config.SimpleTemplates[index].Name));
+			removal += "\n\nDefinitions still used by a group are retained." + (Draft.OriginChanged ? " Remaining parts are rebased to the new origin and association IDs are updated." : " Remaining geometry and part IDs are retained.");
 		}
 		return affected.Length == 0 ? (removal.Length == 0 ? null : removal) : removal + "\n\nThe edited simple definitions (names/defaults/status) are shared with these other templates:\n\n" + string.Join("\n", affected.Take(12)) + (affected.Length > 12 ? $"\n…and {affected.Length - 12} more" : "") + "\n\nSave these shared changes?";
 	}
@@ -226,7 +233,19 @@ internal sealed class TemplateEditSession
 		return changes;
 	}
 
-	private void PreserveRepeatedDefinitionAssignments(TemplateConfigDocument result, IReadOnlyDictionary<int, string> renames)
+	private HashSet<int> UnusedRemovedDefinitions()
+	{
+		if (_groupIndex < 0 || !Draft.MembershipChanged) return new HashSet<int>();
+		var retainedIndices = Draft.Parts.Select(part => part.OriginalReferenceIndex).ToHashSet();
+		var removedReferences = _config.GroupTemplates[_groupIndex].SimpleTemplates
+			.Where((_, index) => !retainedIndices.Contains(index)).ToHashSet();
+		// Compare exact resolved definitions, since repeated names can refer to different entries.
+		var stillUsed = _resolved.Where(pair => !removedReferences.Contains(pair.Key)).Select(pair => pair.Value).ToHashSet();
+		return removedReferences.Select(reference => _resolved[reference]).Distinct()
+			.Where(definition => !stillUsed.Contains(definition)).Select(definition => _config.SimpleTemplates.IndexOf(definition)).ToHashSet();
+	}
+
+	private void PreserveRepeatedDefinitionAssignments(TemplateConfigDocument result, IReadOnlyDictionary<int, string> renames, HashSet<int> removedDefinitions)
 	{
 		var referencesByGroup = _config.GroupTemplates.Select((group, index) => index == _groupIndex && (Draft.LayoutChanged || Draft.MembershipChanged)
 			? Draft.Parts.Select(part => group.SimpleTemplates[part.OriginalReferenceIndex])
@@ -239,7 +258,8 @@ internal sealed class TemplateEditSession
 			int[] assignments = desired.Where(slots.Contains).Distinct().Concat(slots.Where(index => !desired.Contains(index))).ToArray();
 			for (int index = 0; index < slots.Length; index++) order[slots[index]] = assignments[index];
 		}
-		result.ReorderArray("/SimpleTemplates", order);
+		order = order.Where(index => !removedDefinitions.Contains(index)).ToArray();
+		result.RetainArrayEntries("/SimpleTemplates", order);
 		// Verify the placement resolver still assigns every reference to the same definition.
 		// A rename must never silently make an unresolved legacy reference resolve elsewhere.
 		var edited = result.ReadConfig();
@@ -251,7 +271,7 @@ internal sealed class TemplateEditSession
 				var current = edited.GroupTemplates[group].SimpleTemplates[index];
 				int expected = original != null && _resolved.TryGetValue(original, out var definition) ? _config.SimpleTemplates.IndexOf(definition) : -1;
 				int actual = current != null && resolved.TryGetValue(current, out var assigned) ? order[edited.SimpleTemplates.IndexOf(assigned)] : -1;
-				if (actual != expected) throw new ArgumentException("This change would reassign a repeated or unresolved simple-template reference. Repair the ambiguous library references before renaming or reordering.");
+				if (actual != expected) throw new ArgumentException("This change would reassign a repeated or unresolved simple-template reference. Repair the ambiguous library references before editing this group.");
 			}
 	}
 

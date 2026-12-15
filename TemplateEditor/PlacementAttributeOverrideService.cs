@@ -402,7 +402,7 @@ internal static class PlacementAttributeOverrideService
 		_pendingPlacementValuesByPart = null;
 	}
 
-	public static async Task<Dictionary<string, object>> ApplyOverridesAsync(SimpleTemplate template, Dictionary<string, object> defaultFieldValues, Subtype subtype, List<Field> fields, string placementPartKey = null)
+	internal static Dictionary<string, object> ApplyOverridesOnMct(SimpleTemplate template, Dictionary<string, object> defaultFieldValues, Subtype subtype, List<Field> fields, string placementPartKey = null)
 	{
 		Dictionary<string, object> effectiveValues = new Dictionary<string, object>(defaultFieldValues ?? new Dictionary<string, object>(), StringComparer.OrdinalIgnoreCase);
 		if (template == null || fields == null || fields.Count == 0)
@@ -416,7 +416,7 @@ internal static class PlacementAttributeOverrideService
 			Field field = fields.FirstOrDefault((Field candidate) => string.Equals(candidate.Name, definition.FieldName, StringComparison.OrdinalIgnoreCase));
 			if (field != null)
 			{
-				OverrideValidationResult validation = await ValidateOverrideAsync(definition, field, subtype, value.Value).ConfigureAwait(continueOnCapturedContext: false);
+				OverrideValidationResult validation = ValidateOverrideOnMct(definition, field, subtype, value.Value);
 				if (!validation.IsValid)
 				{
 					RegisterPlacementWarning($"Skipped {definition.Label} override '{value.Value}' for {template.Name}.");
@@ -933,32 +933,32 @@ internal static class PlacementAttributeOverrideService
 		}, TaskCreationOptions.None).ConfigureAwait(continueOnCapturedContext: false));
 	}
 
-	private static async Task<OverrideValidationResult> ValidateOverrideAsync(PlacementAttributeOverrideDefinition definition, Field field, Subtype subtype, string value)
+	private static Task<OverrideValidationResult> ValidateOverrideAsync(PlacementAttributeOverrideDefinition definition, Field field, Subtype subtype, string value)
+	{
+		return QueuedTask.Run(() => ValidateOverrideOnMct(definition, field, subtype, value));
+	}
+
+	private static OverrideValidationResult ValidateOverrideOnMct(PlacementAttributeOverrideDefinition definition, Field field, Subtype subtype, string value)
 	{
 		if (string.IsNullOrWhiteSpace(value))
+			return OverrideValidationResult.Invalid;
+		Domain val = field.GetDomain(subtype) ?? field.GetDomain((Subtype)null);
+		if (val == null)
+		{
+			return new OverrideValidationResult(isValid: true, value.Trim());
+		}
+		string b = TryGetDomainName(val);
+		if (!string.IsNullOrWhiteSpace(definition.DomainName) && !string.Equals(definition.DomainName, b, StringComparison.OrdinalIgnoreCase))
 		{
 			return OverrideValidationResult.Invalid;
 		}
-		return await QueuedTask.Run<OverrideValidationResult>((Func<OverrideValidationResult>)delegate
+		CodedValueDomain val2 = (CodedValueDomain)(object)((val is CodedValueDomain) ? val : null);
+		if (val2 != null)
 		{
-			Domain val = field.GetDomain(subtype) ?? field.GetDomain((Subtype)null);
-			if (val == null)
-			{
-				return new OverrideValidationResult(isValid: true, value.Trim());
-			}
-			string b = TryGetDomainName(val);
-			if (!string.IsNullOrWhiteSpace(definition.DomainName) && !string.Equals(definition.DomainName, b, StringComparison.OrdinalIgnoreCase))
-			{
-				return OverrideValidationResult.Invalid;
-			}
-			CodedValueDomain val2 = (CodedValueDomain)(object)((val is CodedValueDomain) ? val : null);
-			if (val2 != null)
-			{
-				string text = val2.GetCodedValuePairs().Values.Select((string candidate) => Convert.ToString(candidate)).FirstOrDefault((string candidate) => string.Equals(candidate, value, StringComparison.OrdinalIgnoreCase));
-				return string.IsNullOrWhiteSpace(text) ? OverrideValidationResult.Invalid : new OverrideValidationResult(isValid: true, text);
-			}
-			return new OverrideValidationResult(isValid: true, value.Trim());
-		}, TaskCreationOptions.None).ConfigureAwait(continueOnCapturedContext: false);
+			string text = val2.GetCodedValuePairs().Values.Select((string candidate) => Convert.ToString(candidate)).FirstOrDefault((string candidate) => string.Equals(candidate, value, StringComparison.OrdinalIgnoreCase));
+			return string.IsNullOrWhiteSpace(text) ? OverrideValidationResult.Invalid : new OverrideValidationResult(isValid: true, text);
+		}
+		return new OverrideValidationResult(isValid: true, value.Trim());
 	}
 
 	private static async Task<Dictionary<string, object>> ApplySessionOverridesOnlyAsync(SimpleTemplate template, Dictionary<string, object> defaultFieldValues, Subtype subtype, List<Field> fields)

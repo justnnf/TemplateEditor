@@ -147,9 +147,10 @@ internal sealed partial class SqliteWorkingLibrary
         var active = ReadHistoryGraph(connection, transaction, info.SnapshotId, entry.TemplateId) ?? throw new ArgumentException("This template is inactive. Restore it through Retired Templates first.");
         // Verify the complete historical artifact before using its definition graph.
         var historicalConfig = TemplateConfigDocument.FromUtf8(ReadSnapshot(connection, entry.SnapshotId, transaction)).ReadConfig();
+        var historicalIds = ReadIds(connection, entry.SnapshotId, transaction);
         if (archived.Kind == "GroupTemplates")
         {
-            var historicalIds = ReadIds(connection, entry.SnapshotId, transaction); var bindings = TemplateCache.ResolveGroupParts(historicalConfig.SimpleTemplates, historicalConfig.GroupTemplates);
+            var bindings = TemplateCache.ResolveGroupParts(historicalConfig.SimpleTemplates, historicalConfig.GroupTemplates);
             var parts = historicalConfig.GroupTemplates[archived.Ordinal].SimpleTemplates ?? new();
             if (parts.Count != archived.Dependencies.Count) throw new InvalidDataException("The historical dependency manifest is incomplete.");
             for (int index = 0; index < parts.Count; index++)
@@ -166,21 +167,65 @@ internal sealed partial class SqliteWorkingLibrary
             replacements[dependency.Id] = dependency.Bytes;
         }
         var proposed = current.Fork(); var config = current.ReadConfig(); var ids = current.WorkingState.EntryIds;
+        var currentSnapshot = new WorkingSnapshot(current.GetUtf8());
+        var currentDefinitions = currentSnapshot.Entries.Where(item => item.Array == "SimpleTemplates").ToDictionary(item => item.Ordinal);
         var simpleById = ids["SimpleTemplates"].Select((id, index) => (id, index)).ToDictionary(item => item.id, item => item.index);
-        foreach (string id in replacements.Keys) if (!simpleById.ContainsKey(id)) throw new ArgumentException("A historical dependency is no longer active. Restore the missing dependency through Retired Templates first.");
+        var missing = archived.Dependencies.Where(item => !simpleById.ContainsKey(item.Id)).DistinctBy(item => item.Id).OrderBy(item => item.Ordinal).ToArray();
+        foreach (var dependency in missing)
+        {
+            // Recover only definitions removed by a group edit. Other missing dependencies
+            // still require separate recovery, including an explicit retirement.
+            var removalNote = Scalar(connection, transaction, Lineage + """
+                SELECT CASE WHEN EXISTS (SELECT 1 FROM snapshot_entries g JOIN group_parts part
+                      ON part.snapshot_id=g.snapshot_id AND part.group_ordinal=g.ordinal
+                      WHERE g.snapshot_id=p.snapshot_id AND g.kind='GroupTemplates' AND part.definition_ordinal=e.ordinal
+                        AND EXISTS (SELECT 1 FROM snapshot_entries a WHERE a.snapshot_id=c.snapshot_id AND a.template_id=g.template_id))
+                    THEN c.note END
+                FROM commits c JOIN lineage l ON l.id=c.id
+                JOIN commits p ON p.id=c.parent_id
+                JOIN snapshot_entries e ON e.snapshot_id=p.snapshot_id AND e.template_id=$id
+                WHERE NOT EXISTS (SELECT 1 FROM snapshot_entries a WHERE a.snapshot_id=c.snapshot_id AND a.template_id=$id)
+                ORDER BY c.id DESC LIMIT 1
+                """, ("$head", info.CommitId), ("$id", dependency.Id)) as string;
+            if (removalNote?.StartsWith(TemplateEditSession.PartRemovalRevisionPrefix, StringComparison.Ordinal) != true)
+                throw new ArgumentException("A historical dependency is no longer active. Restore retired dependencies through Retired Templates first.");
+        }
         var resolved = TemplateCache.ResolveGroupParts(config.SimpleTemplates, config.GroupTemplates);
         var desired = config.GroupTemplates.Select(group => (group?.SimpleTemplates ?? new()).Select(part => part != null && resolved.TryGetValue(part, out var definition) ? ids["SimpleTemplates"][config.SimpleTemplates.IndexOf(definition)] : null).ToArray()).ToArray();
         int groupIndex = archived.Kind == "GroupTemplates" ? ids["GroupTemplates"].IndexOf(archived.Id) : -1;
         string Name(byte[] bytes) { using var json = JsonDocument.Parse(bytes); return json.RootElement.GetProperty("Name").GetString(); }
         var rename = replacements.ToDictionary(item => item.Key, item => Name(item.Value));
+        var historicalNames = historicalIds["SimpleTemplates"].Select((id, index) => (id, Name: historicalConfig.SimpleTemplates[index]?.Name))
+            .ToDictionary(item => item.id, item => item.Name);
         foreach (var item in rename)
         {
-            string oldName = config.SimpleTemplates[simpleById[item.Key]].Name;
+            bool isActive = simpleById.TryGetValue(item.Key, out int currentIndex);
+            string oldName = isActive ? config.SimpleTemplates[currentIndex].Name : null;
             if (string.Equals(oldName, item.Value, StringComparison.OrdinalIgnoreCase)) continue;
-            if (string.IsNullOrWhiteSpace(item.Value) || config.GroupTemplates.Any(group => string.Equals(group?.Name, item.Value, StringComparison.OrdinalIgnoreCase)) || config.SimpleTemplates.Where((_, index) => !replacements.ContainsKey(ids["SimpleTemplates"][index])).Any(definition => string.Equals(definition?.Name, item.Value, StringComparison.OrdinalIgnoreCase))) throw new ArgumentException("A historical name is now used by another active entry. Resolve the name conflict before restoring.");
+            bool nameConflict = config.SimpleTemplates.Where((_, index) =>
+            {
+                string id = ids["SimpleTemplates"][index];
+                return !replacements.ContainsKey(id) && (isActive || !historicalNames.TryGetValue(id, out string historicalName) ||
+                    !string.Equals(historicalName, item.Value, StringComparison.OrdinalIgnoreCase));
+            }).Any(definition => string.Equals(definition?.Name, item.Value, StringComparison.OrdinalIgnoreCase));
+            if (string.IsNullOrWhiteSpace(item.Value) || config.GroupTemplates.Any(group => string.Equals(group?.Name, item.Value, StringComparison.OrdinalIgnoreCase)) || nameConflict)
+                throw new ArgumentException("A historical name is now used by another active entry. Resolve the name conflict before restoring.");
         }
         if (groupIndex >= 0 && !string.Equals(active.Name, archived.Name, StringComparison.OrdinalIgnoreCase) && TemplateLibraryMaintenance.Catalog(current).Any(item => item.Pointer != "/GroupTemplates/" + groupIndex && string.Equals(item.Name, archived.Name, StringComparison.OrdinalIgnoreCase))) throw new ArgumentException("The historical group name is now used by another active entry.");
-        proposed.ReplaceLibraryEntriesAt("SimpleTemplates", replacements.ToDictionary(item => simpleById[item.Key], item => JsonSerializer.Deserialize<JsonElement>(item.Value)));
+        if (missing.Length == 0)
+        {
+            proposed.ReplaceLibraryEntriesAt("SimpleTemplates", replacements.ToDictionary(item => simpleById[item.Key], item => JsonSerializer.Deserialize<JsonElement>(item.Value)));
+        }
+        else
+        {
+            var entries = ids["SimpleTemplates"].Select((id, index) => (Id: id,
+                Value: JsonSerializer.Deserialize<JsonElement>(replacements.TryGetValue(id, out var bytes) ? bytes : currentDefinitions[index].Bytes))).ToList();
+            foreach (var dependency in missing)
+                entries.Insert(Math.Min(dependency.Ordinal.Value, entries.Count), (dependency.Id, JsonSerializer.Deserialize<JsonElement>(dependency.Bytes)));
+            proposed.ReplaceLibraryEntries("SimpleTemplates", entries.Select(item => item.Value).ToArray());
+            proposed.WorkingState.EntryIds["SimpleTemplates"] = entries.Select(item => item.Id).ToList();
+            simpleById = entries.Select((item, index) => (item.Id, index)).ToDictionary(item => item.Id, item => item.index);
+        }
         if (groupIndex >= 0)
         {
             proposed.ReplaceLibraryEntriesAt("GroupTemplates", new Dictionary<int, JsonElement> { [groupIndex] = JsonSerializer.Deserialize<JsonElement>(archived.Bytes) });
@@ -206,11 +251,11 @@ internal sealed partial class SqliteWorkingLibrary
                 var reference = changed.GroupTemplates[group].SimpleTemplates[part]; string actual = reference != null && newResolved.TryGetValue(reference, out var definition) ? proposed.WorkingState.EntryIds["SimpleTemplates"][changed.SimpleTemplates.IndexOf(definition)] : null;
                 if (actual != desired[group][part]) throw new ArgumentException("Restore would reassign a repeated-name or unresolved part. Repair the conflicting references first.");
             }
-        var currentSnapshot = new WorkingSnapshot(current.GetUtf8()); var currentDefinitions = currentSnapshot.Entries.Where(item => item.Array == "SimpleTemplates").ToDictionary(item => item.Ordinal);
-        var changedDefinitions = replacements.Where(item => !item.Value.AsSpan().SequenceEqual(currentDefinitions[simpleById[item.Key]].Bytes)).Select(item => item.Key).ToHashSet();
+        var originalById = ids["SimpleTemplates"].Select((id, index) => (id, index)).ToDictionary(item => item.id, item => item.index);
+        var changedDefinitions = replacements.Where(item => !originalById.TryGetValue(item.Key, out int index) || !item.Value.AsSpan().SequenceEqual(currentDefinitions[index].Bytes)).Select(item => item.Key).ToHashSet();
         var affected = config.GroupTemplates.Select((group, index) => (group, index)).Where(item => item.index != groupIndex && desired[item.index].Any(id => id != null && changedDefinitions.Contains(id))).Select(item => item.group.Name).ToArray();
         var changes = ReleaseChanges(currentSnapshot, ids, new WorkingSnapshot(proposed.GetUtf8()), proposed.WorkingState.EntryIds);
-        string explanation = "Restore '" + archived.Name + "' from library revision " + entry.CommitId + ". This creates a new working revision; production JSON and unrelated library entries are retained. " + (archived.Kind == "GroupTemplates" ? "Group revisions include their simple-definition values, layout, associations, and metadata." : "The selected simple definition is restored, and active group references retain their definition identities.") + "\n\n" + (affected.Length == 0 ? "No other groups use changed restored definitions." : "Shared-definition impact on other groups:\n" + string.Join("\n", affected)) + "\n\nInactive dependencies are not automatically reactivated. Publishing remains a separate action.";
+        string explanation = "Restore '" + archived.Name + "' from library revision " + entry.CommitId + ". This creates a new working revision; production JSON and unrelated library entries are retained. " + (archived.Kind == "GroupTemplates" ? "Group revisions include their simple-definition values, layout, associations, and metadata." : "The selected simple definition is restored, and active group references retain their definition identities.") + "\n\n" + (affected.Length == 0 ? "No other groups use changed restored definitions." : "Shared-definition impact on other groups:\n" + string.Join("\n", affected)) + (missing.Length == 0 ? "" : "\n\nRecovered part definitions: " + string.Join(", ", missing.Select(item => Name(item.Bytes)))) + "\n\nPublishing remains a separate action.";
         return new(proposed, changes, explanation);
     }
 }

@@ -8,6 +8,45 @@ namespace TemplateEditor.Tests;
 
 public sealed class TemplateRevisionHistoryTests
 {
+    [Fact]
+    public void WorkingRestoreCreatesANewSaveAndKeepsLaterEditsAvailableWithoutPublishing()
+    {
+        using var files = new Files();
+        var initial = Assert.Single(files.Library.WorkingRevisions());
+        files.Edit("/SimpleTemplates/0/DefaultFieldValues/n", 9);
+        var changed = files.Library.ReadDocument();
+        var later = files.Library.WorkingRevisions()[0];
+        var releases = files.Library.Releases().ToArray();
+        var plan = files.Library.PrepareWorkingRestore(changed, initial);
+        Assert.NotEmpty(plan.Changes);
+        Assert.Equal(later.Commit, files.Library.Info().CommitId);
+        plan.Proposed.Save("Restore first working save");
+        Assert.Equal(files.Initial, files.Library.ReadDocument().GetUtf8());
+        Assert.Equal(later.Commit + 1, files.Library.WorkingRevisions()[0].Commit);
+        Assert.Equal(releases, files.Library.Releases());
+        Assert.Equal(files.Initial, File.ReadAllBytes(files.Source));
+        var redo = files.Library.PrepareWorkingRestore(files.Library.ReadDocument(), later);
+        redo.Proposed.Save("Restore later working save");
+        Assert.Equal(changed.GetUtf8(), files.Library.ReadDocument().GetUtf8());
+        Assert.Equal(changed.WorkingState.EntryIds["SimpleTemplates"], files.Library.ReadDocument().WorkingState.EntryIds["SimpleTemplates"]);
+        files.Library.Verify();
+    }
+
+    [Fact]
+    public void WorkingRestoreRejectsAStaleReviewAndCrossingARetirement()
+    {
+        using var files = new Files();
+        var initial = Assert.Single(files.Library.WorkingRevisions());
+        files.Edit("/SimpleTemplates/0/DefaultFieldValues/n", 9);
+        var plan = files.Library.PrepareWorkingRestore(files.Library.ReadDocument(), initial);
+        var retirement = TemplateRetirement.Prepare(files.Library.ReadDocument(), new DisplayTemplate { Name = "Standalone" });
+        TemplateRetirementStore.Retire(retirement);
+        Assert.Throws<IOException>(() => plan.Proposed.Save("Stale restore"));
+        var error = Assert.Throws<InvalidOperationException>(() => files.Library.PrepareWorkingRestore(files.Library.ReadDocument(), initial));
+        Assert.Contains("Standalone", error.Message);
+        Assert.Equal(files.Initial, File.ReadAllBytes(files.Source));
+    }
+
     private const string Config = """
         {
           "SimpleTemplates" : [
@@ -195,14 +234,37 @@ public sealed class TemplateRevisionHistoryTests
         string id = files.Identity("G"); var original = files.Library.TemplateHistory(id)[0];
         var session = new TemplateEditSession(files.Library.ReadDocument(), new DisplayTemplate { Name="G", ChildTemplates=new() { new() { Name="part" } } });
         session.Draft.SelectedPart = session.Draft.Parts[2]; session.Draft.RemoveCommand.Execute(null);
-        session.Apply().Save("Remove group part");
+        session.Apply().Save(session.RevisionNote);
         Assert.Equal(2, files.Library.ReadDocument().ReadConfig().GroupTemplates[0].SimpleTemplates.Count);
+        Assert.Equal(new[] { "Anchor", "Same", "Standalone" }, files.Library.ReadDocument().ReadConfig().SimpleTemplates.Select(item => item.Name));
         Assert.Empty(files.Library.ReadDocument().ReadConfig().GroupTemplates[0].Associations);
         Assert.Equal(2, files.Library.TemplateHistory(id).Count);
         var plan = files.Library.PrepareTemplateRevisionRestore(files.Library.ReadDocument(), original);
         plan.Proposed.Save("Restore group membership");
         Assert.Equal(files.Initial, files.Library.ReadDocument().GetUtf8());
         Assert.Equal(files.Initial, File.ReadAllBytes(files.Source)); files.Library.Verify();
+    }
+
+    [Fact]
+    public void RestoringAnActiveGroupDoesNotRecoverAnExplicitlyRetiredPart()
+    {
+        using var files = new Files();
+        var target = new DisplayTemplate { Name = "G", ChildTemplates = new() { new() { Name = "part" } } };
+        var session = new TemplateEditSession(files.Library.ReadDocument(), target);
+        session.Draft.Parts[2].TemplatePartName = "Detachable";
+        session.Apply().Save("Name the detachable part");
+        var original = files.Library.TemplateHistory(files.Identity("G"))[0];
+
+        // Simulate a removal saved by the older editor, which left the definition in the library.
+        var detached = files.Library.ReadDocument();
+        detached.RetainArrayEntries("/GroupTemplates/0/SimpleTemplates", new[] { 0, 1 });
+        detached.RetainArrayEntries("/GroupTemplates/0/Associations", Array.Empty<int>());
+        detached.Save("Detach the part");
+        var retired = TemplateRetirement.Prepare(files.Library.ReadDocument(), new DisplayTemplate { Name = "Detachable" });
+        TemplateRetirementStore.Retire(retired);
+
+        var error = Assert.Throws<ArgumentException>(() => files.Library.PrepareTemplateRevisionRestore(files.Library.ReadDocument(), original));
+        Assert.Contains("Retired Templates", error.Message);
     }
 
 }

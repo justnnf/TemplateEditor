@@ -306,7 +306,7 @@ public sealed class TemplateEditSessionTests
 
 
     [Fact]
-    public void RemovingExistingPartDropsOnlyItsAssociationsAndKeepsResolvedDefinitions()
+    public void RemovingRepeatedPartDropsItsDefinitionAndKeepsSurvivingAssignments()
     {
         var original = Document(); var session = new TemplateEditSession(original, Group());
         session.Draft.SelectedPart = session.Draft.Parts[1]; Assert.True(session.Draft.CanRemove);
@@ -314,11 +314,12 @@ public sealed class TemplateEditSessionTests
         var result = session.Apply(); var config = result.ReadConfig();
         Assert.Equal(new[] { 1, 3 }, config.GroupTemplates[0].SimpleTemplates.Select(part => part.FeatureId));
         Assert.Empty(config.GroupTemplates[0].Associations);
-        Assert.Equal(3, config.SimpleTemplates.Count);
+        Assert.Equal(2, config.SimpleTemplates.Count);
         var resolved = TemplateCache.ResolveGroupParts(config.SimpleTemplates, config.GroupTemplates);
         Assert.Equal(3, ((JsonElement)resolved[config.GroupTemplates[0].SimpleTemplates[1]].DefaultFieldValues["value"]).GetInt32());
         Assert.Equal("Anchor", resolved[config.GroupTemplates[1].SimpleTemplates[0]].Name);
-        Assert.Contains("1 parts and 1 related associations", session.SharedChangesMessage());
+        Assert.Contains("Related associations removed: 1", session.SharedChangesMessage());
+        Assert.Contains("Simple definitions no longer used", session.SharedChangesMessage());
         Assert.Contains("1.00e+0", Encoding.UTF8.GetString(result.GetUtf8())); Assert.False(original.HasChanges);
     }
     [Fact]
@@ -341,6 +342,8 @@ public sealed class TemplateEditSessionTests
         Assert.Equal(3, association.FromTerminal); Assert.Equal(4, association.ToTerminal);
         Assert.Contains("new origin", session.SharedChangesMessage());
         Assert.Equal(new[] { 0d, 0d }, config.GroupTemplates[1].SimpleTemplates[0].Location);
+        Assert.Contains(config.SimpleTemplates, definition => definition.Name == "Anchor");
+        Assert.DoesNotContain("Simple definitions no longer used", session.SharedChangesMessage());
     }
     [Fact]
     public void SketchDriverAndLastPartCannotBeRemovedButOtherSketchPartsCan()
@@ -366,12 +369,14 @@ public sealed class TemplateEditSessionTests
         var session = new TemplateEditSession(doc, new DisplayTemplate { Name="SS13106", ChildTemplates=new() { new() { Name="part" } } });
         Assert.Equal(32, session.Draft.Parts.Count);
         session.Draft.SelectedPart = session.Draft.Parts.Single(part => part.TemplatePartName.Contains("Foundation Boundary"));
+        string foundationName = session.Draft.SelectedPart.TemplatePartName;
         Assert.True(session.Draft.CanRemove); session.Draft.RemoveCommand.Execute(null);
         var result = session.Apply().ReadConfig(); var group = result.GroupTemplates.Single(item => item.Name=="SS13106");
         Assert.Equal(31, group.SimpleTemplates.Count);
         var ids = group.SimpleTemplates.Select(part => part.FeatureId).ToHashSet();
         Assert.All(group.Associations, item => { Assert.Contains(item.FromFeatureId, ids); Assert.Contains(item.ToFeatureId, ids); });
-        Assert.Equal(doc.ReadConfig().SimpleTemplates.Count, result.SimpleTemplates.Count);
+        Assert.Equal(doc.ReadConfig().SimpleTemplates.Count - 1, result.SimpleTemplates.Count);
+        Assert.DoesNotContain(result.SimpleTemplates, item => item.Name == foundationName);
         var originals = doc.ReadConfig().GroupTemplates.ToDictionary(item => item.Name);
         Assert.All(result.GroupTemplates.Where(item=>item.Name!="SS13106"), item => Assert.Equal(JsonSerializer.Serialize(originals[item.Name]), JsonSerializer.Serialize(item)));
     }

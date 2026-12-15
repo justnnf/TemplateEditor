@@ -584,7 +584,10 @@ public class EditorDockpaneView : UserControl
 		var workingLibrary = new MenuItem { Header = "W_orking Library…", Icon = CreateMenuIcon("Geodatabase16") };
 		workingLibrary.Click += (_, _) => TaskObservationService.Forget(Administration.TemplateAdministrationService.OpenWorkingLibraryAsync(), "Working library could not be opened.");
 		menu.Items.Add(workingLibrary);
-		var releases = new MenuItem { Header = "_Publish and Release History…", Icon = CreateMenuIcon("GenericHistory16") };
+		var namedDrafts = new MenuItem { Header = "_Named Drafts…", Icon = CreateMenuIcon("EditCopy16") };
+		namedDrafts.Click += (_, _) => TaskObservationService.Forget(Administration.TemplateAdministrationService.OpenNamedDraftsAsync(), "Named drafts could not be opened.");
+		menu.Items.Add(namedDrafts);
+		var releases = new MenuItem { Header = "_Library History and Publishing…", Icon = CreateMenuIcon("GenericHistory16") };
 		releases.Click += (_, _) => TaskObservationService.Forget(Administration.TemplateAdministrationService.OpenReleasesAsync(), "Template releases could not be opened.");
 		menu.Items.Add(releases);
 #endif
@@ -729,7 +732,7 @@ public class EditorDockpaneView : UserControl
 		listViewUnits.ContextMenuOpening += OnContextMenuOpening;
 		_nameColumn = new GridViewColumn
 		{
-			Header = CreateSortableHeader(sidebar ? "Template details" : "Name", "Name"),
+			Header = CreateSortableHeader(sidebar ? "Template" : "Name", "Name"),
 			CellTemplate = CreateNameCellTemplate(sidebar, compact),
 			Width = 220.0
 		};
@@ -1391,7 +1394,7 @@ public class EditorDockpaneView : UserControl
 		else if (BindingOperations.GetBindingBase(listViewUnits, Selector.SelectedItemProperty) == null)
 			listViewUnits.SetBinding(Selector.SelectedItemProperty, new Binding("SelectedTemplate") { Mode = BindingMode.TwoWay });
 		bool singleColumn = byType || IsSidebarLayout;
-		_nameColumn.Header = byType ? "Templates by type" : CreateSortableHeader(IsSidebarLayout ? "Template details" : "Name", "Name");
+		_nameColumn.Header = byType ? "Templates by type" : CreateSortableHeader(IsSidebarLayout ? "Template" : "Name", "Name");
 		if (singleColumn)
 		{
 			view.Columns.Remove(_typeColumn);

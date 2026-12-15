@@ -92,7 +92,12 @@ internal static class AssetSearchService
 				{
 					using Table table = displayTable.GetTable();
 					using TableDefinition definition = table?.GetDefinition();
-					Field field = definition?.GetFields().FirstOrDefault(f => string.Equals(f.Name, fieldName, StringComparison.OrdinalIgnoreCase));
+					int fieldIndex = definition?.FindField(fieldName) ?? -1;
+					if (fieldIndex < 0)
+					{
+						continue;
+					}
+					Field field = definition.GetFields()[fieldIndex];
 					string objectIdField = definition?.GetObjectIDField();
 					if (field == null || string.IsNullOrEmpty(objectIdField))
 					{
@@ -103,6 +108,7 @@ internal static class AssetSearchService
 					{
 						continue;
 					}
+					cancellationToken.ThrowIfCancellationRequested();
 					using RowCursor cursor = displayTable.Search(new QueryFilter
 					{
 						WhereClause = whereClause,

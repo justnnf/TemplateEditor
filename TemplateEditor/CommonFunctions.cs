@@ -208,7 +208,8 @@ internal static class CommonFunctions
 		{
 			return null;
 		}
-		return (AddinConfiguration.Templates?.GroupTemplates?.FirstOrDefault((GroupTemplate group) => string.Equals(group.Name, childTemplate.ParentTemplateName, StringComparison.OrdinalIgnoreCase)))?.SimpleTemplates?.FirstOrDefault((SimpleTemplateReference templateRef) => templateRef.FeatureId == childTemplate.FeatureId && string.Equals(templateRef.Name, childTemplate.Name, StringComparison.OrdinalIgnoreCase));
+		return TemplateCache.GetGroupTemplate(childTemplate.ParentTemplateName)?.SimpleTemplates?.FirstOrDefault(reference =>
+			reference != null && reference.FeatureId == childTemplate.FeatureId && string.Equals(reference.Name, childTemplate.Name, StringComparison.OrdinalIgnoreCase));
 	}
 
 	private static bool HasConfiguredPlacementGeometry(GroupTemplate groupTemplate)
@@ -386,11 +387,7 @@ internal static class CommonFunctions
 	{
 		if (selectedTemplate?.IsGroupChild ?? false)
 		{
-			SimpleTemplate childTemplate = TemplateCache.GetSimpleTemplate(GetGroupChildReference(selectedTemplate));
-			if (childTemplate != null)
-			{
-				yield return childTemplate;
-			}
+			yield return TemplateCache.GetSimpleTemplate(GetGroupChildReference(selectedTemplate));
 			yield break;
 		}
 		SimpleTemplate simpleTemplate = TemplateCache.GetSimpleTemplate(selectedTemplate?.Name);
@@ -402,11 +399,7 @@ internal static class CommonFunctions
 		IEnumerable<SimpleTemplateReference> enumerable = TemplateCache.GetGroupTemplate(selectedTemplate?.Name)?.SimpleTemplates;
 		foreach (SimpleTemplateReference templateRef in enumerable ?? Enumerable.Empty<SimpleTemplateReference>())
 		{
-			SimpleTemplate template = TemplateCache.GetSimpleTemplate(templateRef);
-			if (template != null)
-			{
-				yield return template;
-			}
+			yield return TemplateCache.GetSimpleTemplate(templateRef);
 		}
 	}
 
@@ -1147,44 +1140,41 @@ internal static class CommonFunctions
 		{
 			return;
 		}
-		foreach (PlacedFeatureContext createdFeature in createdFeatures)
+		await QueuedTask.Run(() =>
 		{
-			createdFeature.Layer = MapMemberLookupService.GetFeatureLayerByName(createdFeature.Template.SubtypeLayer, createdFeature.Template.GroupLayer);
-			createdFeature.ObjectID = createdFeature.Token.ObjectID.GetValueOrDefault();
-		}
-		await QueuedTask.Run((Action)delegate
-		{
-			foreach (PlacedFeatureContext createdFeature2 in createdFeatures)
+			var layers = new Dictionary<(string Group, string Subtype), FeatureLayer>();
+			foreach (PlacedFeatureContext feature in createdFeatures)
 			{
-				if (createdFeature2.Layer != null && createdFeature2.ObjectID > 0)
+				var key = (feature.Template.GroupLayer, feature.Template.SubtypeLayer);
+				if (!layers.TryGetValue(key, out FeatureLayer layer))
 				{
-					QueryFilter val = new QueryFilter
-					{
-						ObjectIDs = new List<long> { createdFeature2.ObjectID }
-					};
-					RowCursor val2 = ((BasicFeatureLayer)createdFeature2.Layer).Search(val, (TimeRange)null, (RangeExtent)null, (CIMFloorFilterSettings)null);
-					try
-					{
-						if (val2.MoveNext())
-						{
-							Feature val3 = (Feature)val2.Current;
-							try
-							{
-								createdFeature2.Geometry = val3.GetShape();
-							}
-							finally
-							{
-								((IDisposable)val3)?.Dispose();
-							}
-						}
-					}
-					finally
-					{
-						((IDisposable)val2)?.Dispose();
-					}
+					layer = MapMemberLookupService.GetFeatureLayerByName(key.SubtypeLayer, key.GroupLayer);
+					layers.Add(key, layer);
+				}
+				feature.Layer = layer;
+				feature.ObjectID = feature.Token.ObjectID.GetValueOrDefault();
+			}
+			foreach (var layerGroup in createdFeatures.Where(feature => feature.Layer != null && feature.ObjectID > 0).GroupBy(feature => feature.Layer.URI))
+			{
+				var layer = layerGroup.First().Layer;
+				var featuresById = layerGroup.ToLookup(feature => feature.ObjectID);
+				using var definition = layer.GetFeatureClass();
+				using var schema = definition.GetDefinition();
+				var filter = new QueryFilter
+				{
+					ObjectIDs = featuresById.Select(group => group.Key).ToArray(),
+					SubFields = schema.GetObjectIDField() + "," + schema.GetShapeField()
+				};
+				using var cursor = layer.Search(filter);
+				while (cursor.MoveNext())
+				{
+					using var row = (Feature)cursor.Current;
+					var geometry = row.GetShape();
+					foreach (PlacedFeatureContext feature in featuresById[row.GetObjectID()])
+						feature.Geometry = geometry;
 				}
 			}
-		}, TaskCreationOptions.None);
+		});
 	}
 
 	private static async Task CreateTableRowWithAutoAssociationAsync(SimpleTemplate template, Geometry sketchGeometry, EditOperation operation, PlacementOptions options, string parentTemplateName = null, int featureId = 0, Action<AssociationType> onAssociationQueued = null, Action onRowQueued = null)
@@ -1916,44 +1906,13 @@ internal static class CommonFunctions
 
 	private static async Task<RowToken> CreateFeature(FeatureLayer layer, Geometry geometry, SimpleTemplate template, EditOperation operation, bool includeDefaultAttributes, double rotationDegrees = 0.0, string placementPartKey = null, LineTerminalSelection lineTerminals = null)
 	{
-		Dictionary<string, object> defaultFieldValues = template.DefaultFieldValues ?? new Dictionary<string, object>();
-		string subtypeField = null;
-		List<Field> fields = null;
-		await QueuedTask.Run((Action)delegate
-		{
-			subtypeField = ((TableDefinition)layer.GetFeatureClass().GetDefinition()).GetSubtypeField();
-			fields = ((TableDefinition)layer.GetFeatureClass().GetDefinition()).GetFields().ToList();
-		}, TaskCreationOptions.None);
-		Subtype subtype = null;
-		if (!string.IsNullOrEmpty(subtypeField))
-		{
-			await QueuedTask.Run((Action)delegate
-			{
-				List<Subtype> source = ((TableDefinition)layer.GetFeatureClass().GetDefinition()).GetSubtypes().ToList();
-				if (!defaultFieldValues.TryGetValue(subtypeField, out var value))
-				{
-					throw new InvalidOperationException($"Template '{template.Name}' is missing subtype field '{subtypeField}'.");
-				}
-				string subtypeDesc = Convert.ToString(GetObjectValue(value), CultureInfo.InvariantCulture);
-				subtype = source.FirstOrDefault((Subtype n) => n.GetName() == subtypeDesc);
-			}, TaskCreationOptions.None);
-		}
 		if (template.Geometry != null)
 		{
 			MapPoint anchorPoint = (MapPoint)geometry;
 			List<MapPoint> points = template.Geometry.Select((List<double> n) => CreateMapPoint(anchorPoint, n, rotationDegrees)).ToList();
 			geometry = (Geometry)PolygonBuilderEx.CreatePolygon((IEnumerable<MapPoint>)points, ((Geometry)anchorPoint).SpatialReference);
 		}
-		Dictionary<string, object> effectiveFieldValues = await PlacementAttributeOverrideService.ApplyOverridesAsync(template, defaultFieldValues, subtype, fields, placementPartKey);
-		Dictionary<string, object> attributes = new Dictionary<string, object> { ["SHAPE"] = geometry };
-		foreach (string fieldName in GetAttributeFieldsToApply(effectiveFieldValues, subtypeField, includeDefaultAttributes, fields, rotationDegrees))
-		{
-			Dictionary<string, object> dictionary = attributes;
-			string key = fieldName;
-			Dictionary<string, object> dictionary2 = dictionary;
-			string key2 = key;
-			dictionary2[key2] = await GetDatabaseFieldValueFromConfigValue(effectiveFieldValues, subtype, fields, fieldName, rotationDegrees);
-		}
+		var attributes = await BuildPlacementAttributesAsync(layer, template, includeDefaultAttributes, placementPartKey, rotationDegrees, geometry);
 		if (geometry is Polyline && lineTerminals != null)
 		{
 			if (lineTerminals.FromTerminalId.HasValue)
@@ -1970,41 +1929,50 @@ internal static class CommonFunctions
 
 	private static async Task<RowToken> CreateTableRow(StandaloneTable table, SimpleTemplate template, EditOperation operation, bool includeDefaultAttributes, string placementPartKey = null)
 	{
-		Dictionary<string, object> defaultFieldValues = template.DefaultFieldValues ?? new Dictionary<string, object>();
-		string subtypeField = null;
-		List<Field> fields = null;
-		await QueuedTask.Run((Action)delegate
-		{
-			subtypeField = table.GetTable().GetDefinition().GetSubtypeField();
-			fields = table.GetTable().GetDefinition().GetFields()
-				.ToList();
-		}, TaskCreationOptions.None);
-		Subtype subtype = null;
-		if (!string.IsNullOrEmpty(subtypeField))
-		{
-			await QueuedTask.Run((Action)delegate
-			{
-				List<Subtype> source = table.GetTable().GetDefinition().GetSubtypes()
-					.ToList();
-				if (!defaultFieldValues.TryGetValue(subtypeField, out var value))
-				{
-					throw new InvalidOperationException($"Template '{template.Name}' is missing subtype field '{subtypeField}'.");
-				}
-				string subtypeDesc = Convert.ToString(GetObjectValue(value), CultureInfo.InvariantCulture);
-				subtype = source.FirstOrDefault((Subtype n) => n.GetName() == subtypeDesc);
-			}, TaskCreationOptions.None);
-		}
-		Dictionary<string, object> effectiveFieldValues = await PlacementAttributeOverrideService.ApplyOverridesAsync(template, defaultFieldValues, subtype, fields, placementPartKey);
-		Dictionary<string, object> attributes = new Dictionary<string, object>();
-		foreach (string fieldName in GetAttributeFieldsToApply(effectiveFieldValues, subtypeField, includeDefaultAttributes))
-		{
-			Dictionary<string, object> dictionary = attributes;
-			string key = fieldName;
-			Dictionary<string, object> dictionary2 = dictionary;
-			string key2 = key;
-			dictionary2[key2] = await GetDatabaseFieldValueFromConfigValue(effectiveFieldValues, subtype, fields, fieldName);
-		}
+		var attributes = await BuildPlacementAttributesAsync(table, template, includeDefaultAttributes, placementPartKey);
 		return operation.Create((MapMember)table, attributes);
+	}
+
+	private static Task<Dictionary<string, object>> BuildPlacementAttributesAsync(IDisplayTable target, SimpleTemplate template,
+		bool includeDefaultAttributes, string placementPartKey, double rotationDegrees = 0.0, Geometry geometry = null)
+	{
+		return QueuedTask.Run(() =>
+		{
+			// Subtype domain lookup depends on the open dataset and definition.
+			using var dataset = target is FeatureLayer layer ? layer.GetFeatureClass() : target.GetTable();
+			using var definition = dataset.GetDefinition();
+			var defaultValues = template.DefaultFieldValues ?? new Dictionary<string, object>();
+			string subtypeField = definition.GetSubtypeField();
+			IReadOnlyList<Subtype> subtypes = Array.Empty<Subtype>();
+			try
+			{
+				Subtype subtype = null;
+				if (!string.IsNullOrEmpty(subtypeField))
+				{
+					if (!defaultValues.TryGetValue(subtypeField, out var value))
+						throw new InvalidOperationException($"Template '{template.Name}' is missing subtype field '{subtypeField}'.");
+					string description = Convert.ToString(GetObjectValue(value), CultureInfo.InvariantCulture);
+					subtypes = definition.GetSubtypes();
+					subtype = subtypes.FirstOrDefault(candidate => candidate.GetName() == description);
+				}
+
+				var fields = definition.GetFields().ToList();
+				var effectiveValues = PlacementAttributeOverrideService.ApplyOverridesOnMct(template, defaultValues, subtype, fields, placementPartKey);
+				var attributes = new Dictionary<string, object>();
+				if (target is FeatureLayer)
+					attributes["SHAPE"] = geometry;
+				foreach (string fieldName in GetAttributeFieldsToApply(effectiveValues, subtypeField, includeDefaultAttributes, fields, rotationDegrees))
+				{
+					attributes[fieldName] = GetDatabaseFieldValueFromConfigValue(effectiveValues, subtype, fields, fieldName, rotationDegrees);
+				}
+				return attributes;
+			}
+			finally
+			{
+				foreach (Subtype subtype in subtypes)
+					subtype.Dispose();
+			}
+		});
 	}
 
 	private static IEnumerable<string> GetAttributeFieldsToApply(Dictionary<string, object> defaultFieldValues, string subtypeField, bool includeDefaultAttributes, List<Field> fields = null, double rotationDegrees = 0.0)
@@ -2022,7 +1990,7 @@ internal static class CommonFunctions
 			   select @group.First();
 	}
 
-	private static async Task<object> GetDatabaseFieldValueFromConfigValue(Dictionary<string, object> defaultFieldValues, Subtype subtype, List<Field> fields, string fieldName, double rotationDegrees = 0.0)
+	private static object GetDatabaseFieldValueFromConfigValue(Dictionary<string, object> defaultFieldValues, Subtype subtype, List<Field> fields, string fieldName, double rotationDegrees = 0.0)
 	{
 		bool hasConfiguredFieldValue = defaultFieldValues.TryGetValue(fieldName, out var rawConfigFieldValue);
 		Field field = fields.FirstOrDefault(candidate => string.Equals(candidate.Name, fieldName, StringComparison.OrdinalIgnoreCase));
@@ -2030,11 +1998,8 @@ internal static class CommonFunctions
 			throw new InvalidOperationException($"Field '{fieldName}' was not found.");
 
 		object value = GetSymbolRotationFieldValue(ReadConfiguredFieldValue(rawConfigFieldValue), hasConfiguredFieldValue, field, fieldName, rotationDegrees);
-		return await QueuedTask.Run(() =>
-		{
-			Domain domain = field.GetDomain(subtype) ?? (subtype == null ? null : field.GetDomain(null));
-			return ConvertDatabaseFieldValue(field, subtype, domain, value);
-		});
+		Domain domain = field.GetDomain(subtype) ?? (subtype == null ? null : field.GetDomain(null));
+		return ConvertDatabaseFieldValue(field, subtype, domain, value);
 	}
 
 	private static object ReadConfiguredFieldValue(object value) =>
@@ -2467,13 +2432,12 @@ internal static class CommonFunctions
 	internal static async Task<string> CheckPlacementTargetsAsync(DisplayTemplate template)
 	{
 		if (template?.IsRetired == true) return "This template is retired. Restore it from the template library before placing.";
+		var templates = GetPlacementTargetTemplates(template).ToList();
+		if (templates.Count == 0 || templates.Any(part => part == null))
+			return "Some template parts could not be resolved. Ask an administrator to check the library.";
 		MapView view = MapView.Active;
 		if (view == null)
 			return "Open a map before placing a template.";
-
-		var templates = GetPlacementTargetTemplates(template).ToList();
-		if (templates.Count == 0)
-			return "No placement targets could be resolved for this template.";
 
 		string message = await QueuedTask.Run(() =>
 		{

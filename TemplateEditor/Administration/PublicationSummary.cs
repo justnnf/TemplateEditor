@@ -8,6 +8,23 @@ namespace TemplateEditor.Administration;
 internal sealed record PublicationTemplateChange(string Action, string Kind, string Name, string PreviousName, string Category, string Status, string Details, bool IsPartDefinition);
 internal sealed record PublicationSummary(IReadOnlyList<PublicationTemplateChange> Items, string Note)
 {
+    public string SuggestedNotes(string earlierRelease = null)
+    {
+        var lines = new List<string>();
+        if (!string.IsNullOrWhiteSpace(earlierRelease))
+            lines.Add("Republish " + earlierRelease + ".");
+        lines.Add(Caption);
+        var templates = Items.Where(item => !item.IsPartDefinition).ToArray();
+        foreach (var item in templates.Take(12))
+        {
+            string name = string.IsNullOrWhiteSpace(item.PreviousName) ? item.Name : $"{item.PreviousName} to {item.Name}";
+            lines.Add($"- {item.Action} {name} ({item.Details})");
+        }
+        if (templates.Length > 12)
+            lines.Add($"- {templates.Length - 12} more templates. See the publication review for the full list.");
+        return string.Join(Environment.NewLine, lines);
+    }
+
     public string Caption
     {
         get

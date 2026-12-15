@@ -11,11 +11,21 @@ namespace TemplateEditor.Administration;
 internal sealed record WorkingRelease(string Id, long Number, string Label, string Kind, string State, string SnapshotId, string Hash, string CreatedUtc, string Notes, string RollbackOf, string PreviousRelease, bool ExpectedExists, string ExpectedHash)
 {
 	public string Version => Number + " - " + Label;
-	public string Created => DateTimeOffset.Parse(CreatedUtc).ToLocalTime().ToString("g");
+	public string CompletedUtc { get; init; }
+	public string Created => DateTimeOffset.Parse(CompletedUtc ?? CreatedUtc).ToLocalTime().ToString("g");
 	public bool CanRollback => State is "Published" or "Baseline";
 	public bool NeedsReconciliation => State == "Prepared";
 	public bool IsCurrent { get; init; }
 	public string Current => IsCurrent ? "Current" : "";
+	public string DisplayStatus => IsCurrent ? "Current (recorded)" : State switch
+	{
+		"Prepared" => "Publish interrupted",
+		"Baseline" => "Imported copy",
+		"Published" => "Earlier release",
+		"Conflict" => "Production changed outside this publish",
+		"Failed" => "Publish did not complete",
+		_ => State
+	};
 	public string Error { get; init; }
 }
 internal sealed record PublicationPlan(string DatabasePath, WorkingRelease Release, long? WorkingCommit, byte[] Before, byte[] Bytes, IReadOnlyList<TemplateValueChange> Changes, string ProductionPath)
@@ -56,8 +66,19 @@ internal sealed partial class SqliteWorkingLibrary
 	}
 	public IReadOnlyList<WorkingRelease> Releases()
 	{
-		EnsurePublishingSchema(); using var connection = Open(); string active = Meta(connection, "production_release_id"); using var command = Command(connection, null, "SELECT " + ReleaseColumns + ",error FROM releases ORDER BY number DESC"); using var reader = command.ExecuteReader(); var result = new List<WorkingRelease>();
-		while (reader.Read()) { var release = ReadRelease(reader); result.Add(release with { IsCurrent = release.Id == active, Error = reader.IsDBNull(13) ? null : reader.GetString(13) }); } return result;
+		EnsurePublishingSchema(); using var connection = Open(); string active = Meta(connection, "production_release_id"); using var command = Command(connection, null, "SELECT " + ReleaseColumns + ",error,completed_utc FROM releases ORDER BY number DESC"); using var reader = command.ExecuteReader(); var result = new List<WorkingRelease>();
+		while (reader.Read()) { var release = ReadRelease(reader); result.Add(release with { IsCurrent = release.Id == active, Error = reader.IsDBNull(13) ? null : reader.GetString(13), CompletedUtc = reader.IsDBNull(14) ? null : reader.GetString(14) }); } return result;
+	}
+
+	internal IReadOnlyList<string> RecordedPublicationStates()
+	{
+		using var connection = Open();
+		if (Convert.ToInt32(Scalar(connection, null, "PRAGMA user_version")) < 2) return Array.Empty<string>();
+		using var command = Command(connection, null, "SELECT id,state FROM releases WHERE number>0 ORDER BY number");
+		using var rows = command.ExecuteReader();
+		var states = new List<string>();
+		while (rows.Read()) states.Add(rows.GetString(0) + "|" + rows.GetString(1));
+		return states;
 	}
     public TemplateConfigDocument ReadPublishedBaseline()
     {
@@ -71,6 +92,7 @@ internal sealed partial class SqliteWorkingLibrary
 
 	public PublicationPlan PreparePublication(string label, string notes, string rollbackReleaseId = null)
 	{
+		AssertSharedPublication();
 		EnsurePublishingSchema(); label = label?.Trim();
 		if (string.IsNullOrEmpty(label)) throw new ArgumentException("Enter a release name or version.");
 		Verify(); using var connection = Open(); using var transaction = connection.BeginTransaction(deferred: true);
@@ -149,6 +171,10 @@ internal sealed partial class SqliteWorkingLibrary
 		if (changes.Count == 0 && (before == null || before.Hash != after.Hash)) changes.Add(new("Formatting/order", "Legacy JSON representation", before?.Hash ?? "(missing)", after.Hash));
 		return changes;
 	}
+
+	internal static IReadOnlyList<TemplateValueChange> CompareWorkingCopies(TemplateConfigDocument before, TemplateConfigDocument after) =>
+		ReleaseChanges(new WorkingSnapshot(before.GetUtf8()), before.WorkingState.EntryIds,
+			new WorkingSnapshot(after.GetUtf8()), after.WorkingState.EntryIds);
 	private static string Fingerprint(string path) => File.Exists(path) ? WorkingSnapshot.HashBytes(File.ReadAllBytes(path)) : null;
 	private static FileStream PublicationLock(string production)
 	{
@@ -158,6 +184,7 @@ internal sealed partial class SqliteWorkingLibrary
 	}
 	public WorkingRelease Publish(PublicationPlan plan, Action<PublicationStep> checkpoint = null)
 	{
+		AssertSharedPublication();
 		if (!string.Equals(plan.DatabasePath, DatabasePath, StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("The publish plan belongs to another working library.");
 		EnsurePublishingSchema(); var info = Info();
 		if (!string.Equals(info.SourcePath, plan.ProductionPath, StringComparison.OrdinalIgnoreCase)) throw new IOException("The production destination changed after review. Review the release again.");
@@ -222,13 +249,20 @@ internal sealed partial class SqliteWorkingLibrary
 	}
 	public string ReconcilePublication(string id)
 	{
+		AssertSharedPublication();
 		EnsurePublishingSchema(); var info = Info(); using var publicationLock = PublicationLock(info.SourcePath);
 		WorkingRelease release; using (var connection = Open()) release = Release(connection, id);
 		if (!release.NeedsReconciliation) throw new InvalidOperationException("This release is not pending.");
 		string hash = Fingerprint(info.SourcePath);
-		if (hash == release.Hash) { CompletePublication(id, info.SourcePath); return "Production matches the prepared release. Its published status was recorded. No production bytes were changed."; }
-		if (hash == release.ExpectedHash) { TryFailPublication(id, "Reconciled: production still matches the prior state."); return "Production still matches the prior state. The attempt was marked failed. No production bytes were changed."; }
+		if (hash == release.Hash) { CompletePublication(id, info.SourcePath); return "The production file already contains this release. History now shows it as the current release."; }
+		if (hash == release.ExpectedHash) { TryFailPublication(id, "The production file still matches the previous copy."); return "The production file still contains the previous copy. History now shows that this publish did not complete."; }
 		using (var connection = Open(writable: true)) Execute(connection, null, "UPDATE releases SET state='Conflict',error='Production differs from both reviewed states',completed_utc=$time WHERE id=$id AND state='Prepared'", ("$time", Now()), ("$id", id));
-		return "An external production change was detected. The attempt was marked Conflict; production bytes were retained. Review an explicit rollback to restore a recorded release.";
+		return "The production file differs from both releases. History now shows that production changed outside this publish. Review a publication to choose which copy to send to editors.";
+	}
+
+	private void AssertSharedPublication()
+	{
+		if (NamedDraftWorkspace.IsDraft(DatabasePath))
+			throw new InvalidOperationException("Check in the draft and open the shared working library before publishing or checking publication status.");
 	}
 }

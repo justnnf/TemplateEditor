@@ -1205,7 +1205,11 @@ internal sealed class TemplateSettingsWindow : ArcGIS.Desktop.Framework.Controls
 #if TEMPLATE_ADMINISTRATION
 			string previous = Administration.TemplateWorkingLibrary.SelectedPath;
 			string requested = string.IsNullOrWhiteSpace(Settings.WorkingLibraryFilePath) ? null : Path.GetFullPath(Settings.WorkingLibraryFilePath.Trim());
-			if (!string.Equals(previous, requested, StringComparison.OrdinalIgnoreCase) && Administration.TemplateWorkingLibrary.HasPendingCheckout(previous)) throw new InvalidOperationException("Check in the current library or save and release its recovery copy before switching libraries.");
+			if (!string.Equals(previous, requested, StringComparison.OrdinalIgnoreCase))
+			{
+				if (Administration.TemplateWorkingLibrary.ActiveDraftName != null) throw new InvalidOperationException("Keep or check in the open named draft before switching libraries.");
+				if (Administration.TemplateWorkingLibrary.HasPendingCheckout(previous)) throw new InvalidOperationException("Check in the current library or save and release its recovery copy before switching libraries.");
+			}
 			Settings.WorkingLibraryFilePath = requested;
 			if (requested != null) await Task.Run(() => new Administration.SqliteWorkingLibrary(Administration.TemplateWorkingLibrary.Selected(requested).EnsureSnapshot()).Verify());
 			if (Settings.TemplateConfigFilePath != null && !string.Equals(Path.GetExtension(Settings.TemplateConfigFilePath), ".json", StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("Choose a .json production destination.");

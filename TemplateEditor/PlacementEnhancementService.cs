@@ -24,7 +24,7 @@ internal static class PlacementEnhancementService
 	// recently requested highlight.
 	private sealed class CandidateSelectionOverlay : IDisposable
 	{
-		private readonly PlacedFeatureContext _createdFeature;
+		private readonly MapView _view;
 
 		private readonly bool _isSplitCandidate;
 
@@ -32,17 +32,24 @@ internal static class PlacementEnhancementService
 
 		private int _updateVersion;
 
-		public CandidateSelectionOverlay(PlacedFeatureContext createdFeature, bool isSplitCandidate)
+		public CandidateSelectionOverlay(MapView view, bool isSplitCandidate)
 		{
-			_createdFeature = createdFeature;
+			_view = view;
 			_isSplitCandidate = isSplitCandidate;
 		}
 
 		public async Task UpdateAsync(FeatureCandidate candidate)
 		{
 			int updateVersion = Interlocked.Increment(ref _updateVersion);
-			IDisposable nextOverlay = await ShowCandidateSelectionOverlayAsync(_createdFeature, candidate, _isSplitCandidate);
-			if (updateVersion != _updateVersion)
+			IDisposable nextOverlay = await QueuedTask.Run(() =>
+			{
+				// Skip requests overtaken while waiting for the map thread.
+				if (updateVersion != Volatile.Read(ref _updateVersion) || candidate?.Geometry == null ||
+					_view == null || !ReferenceEquals(_view, MapView.Active))
+					return null;
+				return MappingExtensions.AddOverlay(_view, candidate.Geometry, CreateSelectedCandidateSymbol(candidate.Geometry, _isSplitCandidate), -1.0);
+			});
+			if (updateVersion != Volatile.Read(ref _updateVersion) || !ReferenceEquals(_view, MapView.Active))
 			{
 				nextOverlay?.Dispose();
 				return;
@@ -1350,37 +1357,30 @@ internal static class PlacementEnhancementService
 		{
 			return null;
 		}
+		MapView view = MapView.Active;
 		using (await ShowSourceContextAsync(createdFeature))
 		{
 			if (!isSplitCandidate)
 			{
 				await FocusCandidatesAsync(createdFeature, candidates);
 			}
-			CandidateSelectionOverlay selectedOverlay = new CandidateSelectionOverlay(createdFeature, isSplitCandidate);
-			try
-			{
-				List<string> labels = candidates.Select(candidate => candidate.Label).ToList();
-				await selectedOverlay.UpdateAsync(candidates[0]);
-				string message = prompt + "\nNearest first.";
-				void Highlight(int index) => TaskObservationService.Forget(
-					selectedOverlay.UpdateAsync(candidates[index]), "Candidate selection highlight update failed.");
+			if (view == null || !ReferenceEquals(view, MapView.Active))
+				return null;
+			using var selectedOverlay = new CandidateSelectionOverlay(view, isSplitCandidate);
+			List<string> labels = candidates.Select(candidate => candidate.Label).ToList();
+			string message = prompt + "\nNearest first.";
+			void Highlight(int index) => TaskObservationService.Forget(
+				selectedOverlay.UpdateAsync(candidates[index]), "Candidate selection highlight update failed.");
 
-				if (PlacementMapPrompt.UseMap && MapView.Active is MapView map)
-				{
-					int? index = await PlacementMapPrompt.ChooseAsync(map, title, message, labels, Highlight);
-					return index.HasValue ? candidates[index.Value] : null;
-				}
-
-				var dialog = await ShowDialogAsync(() => new CandidateChoiceDialog(title, message, labels, Highlight));
-				return dialog.Result == CandidateChoiceResult.UseCandidate ? candidates[dialog.SelectedIndex] : null;
-			}
-			finally
+			Highlight(0);
+			if (PlacementMapPrompt.UseMap)
 			{
-				if (selectedOverlay != null)
-				{
-					((IDisposable)selectedOverlay).Dispose();
-				}
+				int? index = await PlacementMapPrompt.ChooseAsync(view, title, message, labels, Highlight);
+				return index.HasValue ? candidates[index.Value] : null;
 			}
+
+			var dialog = await ShowDialogAsync(() => new CandidateChoiceDialog(title, message, labels, Highlight));
+			return ReferenceEquals(view, MapView.Active) && dialog.Result == CandidateChoiceResult.UseCandidate ? candidates[dialog.SelectedIndex] : null;
 		}
 	}
 
@@ -1440,9 +1440,16 @@ internal static class PlacementEnhancementService
 			List<IDisposable> list = new List<IDisposable>();
 			if (MapView.Active != null)
 			{
+				var symbols = new Dictionary<Type, CIMSymbolReference>();
 				foreach (FeatureCandidate item in candidateList)
 				{
-					list.Add(MappingExtensions.AddOverlay(MapView.Active, item.Geometry, isSplitCandidate ? CreateSplitCandidateSymbol(item.Geometry, settings) : CreateAssociationTargetSymbol(item.Geometry, settings), -1.0));
+					Type shapeType = item.Geometry.GetType();
+					if (!symbols.TryGetValue(shapeType, out CIMSymbolReference symbol))
+					{
+						symbol = isSplitCandidate ? CreateSplitCandidateSymbol(item.Geometry, settings) : CreateAssociationTargetSymbol(item.Geometry, settings);
+						symbols.Add(shapeType, symbol);
+					}
+					list.Add(MappingExtensions.AddOverlay(MapView.Active, item.Geometry, symbol, -1.0));
 				}
 				if (createdFeature?.Geometry != null)
 				{
@@ -1497,19 +1504,10 @@ internal static class PlacementEnhancementService
 			double yPadding = Math.Max((ymax - ymin) * 0.25, current.Height * 0.2);
 			return EnvelopeBuilderEx.CreateEnvelope(xmin - xPadding, ymin - yPadding, xmax + xPadding, ymax + yPadding, spatialReference);
 		}, TaskCreationOptions.None);
-		if (target != null)
+		if (target != null && ReferenceEquals(view, MapView.Active))
 		{
-			await view.ZoomToAsync(target, TimeSpan.FromMilliseconds(350), true);
+			await view.ZoomToAsync(target, TimeSpan.FromMilliseconds(150), true);
 		}
-	}
-
-	private static async Task<IDisposable> ShowCandidateSelectionOverlayAsync(PlacedFeatureContext createdFeature, FeatureCandidate candidate, bool isSplitCandidate)
-	{
-		if (candidate?.Geometry == null)
-		{
-			return null;
-		}
-		return await QueuedTask.Run<IDisposable>((Func<IDisposable>)(() => (MapView.Active == null) ? null : MappingExtensions.AddOverlay(MapView.Active, candidate.Geometry, CreateSelectedCandidateSymbol(candidate.Geometry, isSplitCandidate), -1.0)), TaskCreationOptions.None);
 	}
 
 	private static CIMSymbolReference CreateSelectedCandidateSymbol(Geometry geometry, bool isSplitCandidate)

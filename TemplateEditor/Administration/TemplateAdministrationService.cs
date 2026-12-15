@@ -10,6 +10,54 @@ namespace TemplateEditor.Administration;
 internal static class TemplateAdministrationService
 {
 	private static bool _isOpen;
+	public static async Task OpenNamedDraftsAsync()
+	{
+		if (_isOpen) return;
+		_isOpen = true;
+		try
+		{
+			if (string.IsNullOrWhiteSpace(TemplateWorkingLibrary.SelectedPath))
+				throw new InvalidOperationException("Select a portable working library in Template Settings before creating named drafts.");
+			string path = ConfiguredPath(), master = TemplateWorkingLibrary.SelectedPath;
+			var workspace = TemplateWorkingLibrary.Drafts();
+			var shared = TemplateWorkingLibrary.Selected();
+			void CheckContext()
+			{
+				CheckLibrary(path);
+				if (!string.Equals(master, TemplateWorkingLibrary.SelectedPath, StringComparison.OrdinalIgnoreCase))
+					throw new IOException("The selected library changed. Reopen Named Drafts.");
+			}
+			var window = new NamedDraftWindow(FrameworkApplication.Current.MainWindow, workspace, async (owner, keepEditing) =>
+			{
+				CheckContext();
+				var review = await Task.Run(workspace.Prepare);
+				var choices = new System.Collections.Generic.Dictionary<string, DraftResolution>();
+				if (review.Merge.Conflicts.Count > 0)
+				{
+					var conflictWindow = new DraftConflictWindow(owner, review.Merge.Conflicts);
+					if (conflictWindow.ShowDialog() != true) return "Check-in canceled. Your draft is saved locally.";
+					choices = conflictWindow.Choices;
+				}
+				var merged = await Task.Run(() => review.Merge.Apply(choices));
+				var changes = await Task.Run(() => SqliteWorkingLibrary.CompareWorkingCopies(review.Shared, merged));
+				if (!await ReviewAsync(review.Shared, merged, owner,
+					"Check in " + review.Draft.Name + " to update the shared working library. Publish from the shared library when you want editors to receive the changes.",
+					"Check in draft", "Administration - Review draft check-in", changes, "I reviewed the changes to the shared working library.", checkWritable: false))
+					return "Check-in canceled. Your draft is saved locally.";
+				CheckContext();
+				bool rebased = await Task.Run(() => workspace.CheckIn(review, choices, merged, keepEditing));
+				if (!rebased) return "Check-in completed. The local draft could not be refreshed, so its prior copy is still open.";
+				string status = keepEditing ? "Checked in. Your draft is open and based on the new shared save." : "Checked in. You are viewing the shared working library.";
+				try { await Task.Run(shared.Refresh); }
+				catch (IOException exception) { return status + "\nThe local shared snapshot could not refresh. " + exception.Message; }
+				return status;
+			}, EditorDockpaneViewModel.ReloadConfig);
+			window.ShowDialog();
+		}
+		catch (Exception exception) { LogService.LogException("Named Drafts could not open.", exception); DialogService.Show(exception.Message, "Named Drafts"); }
+		finally { _isOpen = false; }
+	}
+
 	public static Task CreateAsync() => OpenAsync(null);
 	public static Task EditAsync(DisplayTemplate template) => template?.IsRetired == true ? Task.CompletedTask : OpenAsync(template);
 	public static async Task RestoreAsync(DisplayTemplate target)
@@ -18,6 +66,7 @@ internal static class TemplateAdministrationService
 		_isOpen = true;
 		try
 		{
+			RequireSharedRetirement();
 			string path = ConfiguredPath(), master = TemplateWorkingLibrary.SelectedPath;
 			var library = await Task.Run(() => TemplateWorkingLibrary.Open(path));
 			void CheckContext() { CheckLibrary(path); if (!string.Equals(master, TemplateWorkingLibrary.SelectedPath, StringComparison.OrdinalIgnoreCase)) throw new IOException("The selected library changed. Reopen Restore."); PortableWorkingLibrary.AssertWritable(library.DatabasePath); }
@@ -79,6 +128,8 @@ internal static class TemplateAdministrationService
 		{
 			string production = AddinConfiguration.TemplateConfigFilePath;
 			var selected = string.IsNullOrWhiteSpace(TemplateWorkingLibrary.SelectedPath) ? null : TemplateWorkingLibrary.Selected();
+			if (TemplateWorkingLibrary.ActiveDraftName != null)
+				throw new InvalidOperationException("Use Named Drafts to check in or keep the open draft before using the shared checkout.");
 			string paths = "Working master: " + (selected?.MasterPath ?? "Automatic local library") + "\nLocal snapshot: " + (selected?.LocalPath ?? (string.IsNullOrWhiteSpace(production) ? "Not imported" : TemplateWorkingLibrary.DatabaseFor(production))) + "\nProduction JSON: " + (string.IsNullOrWhiteSpace(production) ? "Not configured" : production);
 			string Destination(string title)
 			{
@@ -138,24 +189,63 @@ internal static class TemplateAdministrationService
 		if (_isOpen) return; _isOpen = true;
 		try
 		{
-			string path = ConfiguredPath();
+			string path = ConfiguredPath(), master = TemplateWorkingLibrary.SelectedPath;
 			var library = await Task.Run(() => TemplateWorkingLibrary.Open(path));
 			var releases = await Task.Run(() => library.Releases());
-			var window = new ReleaseHistoryWindow(FrameworkApplication.Current.MainWindow, path, releases, async (target, owner) =>
+			var revisions = await Task.Run(library.WorkingRevisions);
+			bool writable;
+			try { PortableWorkingLibrary.AssertWritable(library.DatabasePath); writable = true; }
+			catch (InvalidOperationException) { writable = false; }
+			catch (IOException) { writable = false; }
+			void CheckContext()
 			{
 				CheckLibrary(path);
-				var details = new ReleaseDetailsWindow(owner, (target == null ? "Release " : "Rollback ") + (releases.Max(item => item.Number) + 1), target == null ? "Publish the current working library. The next screen reviews changes against production before you confirm." : "Restore production from " + target.Version + ". Current working edits are retained.");
+				if (!string.Equals(master, TemplateWorkingLibrary.SelectedPath, StringComparison.OrdinalIgnoreCase))
+					throw new IOException("The selected working library changed. Reopen Library History.");
+				PortableWorkingLibrary.AssertWritable(library.DatabasePath);
+			}
+			var window = new ReleaseHistoryWindow(FrameworkApplication.Current.MainWindow, path, releases, async (target, owner) =>
+			{
+				CheckContext();
+				long next = releases.Max(item => item.Number) + 1;
+				string label = target == null ? "Release " + next : "Republish " + target.Number + " as " + next;
+				while (releases.Any(item => string.Equals(item.Label, label, StringComparison.OrdinalIgnoreCase))) label += " (new)";
+				// Generate notes from the exact candidate that will be reviewed and published.
+				var plan = await Task.Run(() => library.PreparePublication(label, null, target?.Id));
+				var details = new ReleaseDetailsWindow(owner, label,
+					target == null ? "Send the current working templates to editors. Review the changes before confirming."
+						: "Send the templates from " + target.Version + " to editors again.", plan.Summary.SuggestedNotes(target?.Version));
 				if (details.ShowDialog() != true) return false;
-				var plan = await details.PreparePublicationAsync(library, target?.Id);
+				string releaseName = details.ReleaseName.Trim();
+				if (releases.Any(item => string.Equals(item.Label, releaseName, StringComparison.OrdinalIgnoreCase)))
+					throw new ArgumentException("That release name is already in Library History. Choose a unique name.");
+				plan = plan with { Release = plan.Release with { Label = releaseName, Notes = details.Notes.Trim() } };
 				var report = await CommonFunctions.ValidateConfigurationAsync(TemplateConfigDocument.FromUtf8(plan.Bytes).ReadConfig());
-				string findings = "Production: " + path + "\nRelease: " + plan.Release.Version + "\nSHA256: " + plan.Release.Hash + "\n" + (target == null ? "Working revision: " + plan.WorkingCommit : "Rollback source: " + target.Version + ". Working edits remain unchanged.") + "\n\n" + (report.Errors.Any() ? "Publishing is blocked until configuration errors are resolved.\n" : "Only the explicit publish action replaces production.\n") + report.CopyText;
-				if (new TemplateSaveReviewWindow(owner, plan.Changes, findings, !report.Errors.Any(), target == null ? "Publish release" : "Publish rollback", "Administration - Review production changes", requireAcknowledgement: true, publication: plan.Summary).ShowDialog() != true) return false;
-				CheckLibrary(path);
+				string source = target == null ? "Working revision " + plan.WorkingCommit : "Earlier release " + target.Version;
+				string findings = "This will send " + source + " to editors using the production file below.\n" + path + "\n\n" + (report.Errors.Any() ? "Resolve the configuration errors before publishing.\n" : "") + report.CopyText;
+				if (new TemplateSaveReviewWindow(owner, plan.Changes, findings, !report.Errors.Any(), target == null ? "Publish to editors" : "Republish to editors", "Administration - Review production changes", requireAcknowledgement: true, publication: plan.Summary).ShowDialog() != true) return false;
+				CheckContext();
 				var published = await Task.Run(() => library.Publish(plan));
 				EditorDockpaneViewModel.ReloadConfig();
 				DialogService.ShowToast("Published " + published.Version + ". Production JSON was updated.", "Template Administration", FeedbackSeverity.Success);
 				return true;
-			}, async release => { CheckLibrary(path); return await Task.Run(() => library.ReconcilePublication(release.Id)); });
+			}, async release => { CheckContext(); return await Task.Run(() => library.ReconcilePublication(release.Id)); }, revisions, async (selected, owner) =>
+			{
+				CheckContext();
+				var current = await Task.Run(library.ReadDocument);
+				var plan = await Task.Run(() => library.PrepareWorkingRestore(current, selected));
+				if (!plan.Proposed.HasChanges)
+				{
+					DialogService.Show("The working templates already match this save.", "Library History");
+					return false;
+				}
+				if (!await ReviewAsync(current, plan.Proposed, owner, plan.Explanation, "Restore working copy", "Administration - Review working restore", plan.Changes,
+					"I understand this restores the entire working template list to the selected save.")) return false;
+				CheckContext();
+				await Task.Run(() => plan.Proposed.Save("Restore working copy from revision " + selected.Commit));
+				DialogService.ShowToast(TemplateWorkingLibrary.SavedMessage(plan.Proposed, "Working copy restored."), "Library History", FeedbackSeverity.Success);
+				return true;
+			}, writable, TemplateWorkingLibrary.ActiveDraftName);
 			window.ShowDialog();
 			EditorDockpaneViewModel.ReloadConfig();
 		}
@@ -208,7 +298,7 @@ internal static class TemplateAdministrationService
 		{
 			string path = ConfiguredPath();
 			var result = await Task.Run(() => { var library = TemplateWorkingLibrary.Open(path); return (Info: library.Info(), Report: library.Verify()); });
-			DialogService.Show($"Working library: {result.Info.DatabasePath}\nWorking revision: {result.Info.CommitId}\nActive entries: {result.Info.Templates}\nRetirement records: {result.Info.Retirements}\n\nVerified {result.Report.Snapshots} snapshots and {result.Report.Links} group-part assignments. The imported config reconstructs byte for byte.\nProduction still matches the imported baseline: {(result.Report.ProductionMatchesImport ? "Yes" : "No - production differs or is unavailable")}\n\nProduction JSON is not written by working-library saves. Use Publish and Release History to review and explicitly publish a release.", "Working Library Verification");
+			DialogService.Show($"Working library: {result.Info.DatabasePath}\nWorking revision: {result.Info.CommitId}\nActive entries: {result.Info.Templates}\nRetirement records: {result.Info.Retirements}\n\nVerified {result.Report.Snapshots} snapshots and {result.Report.Links} group-part assignments. The imported config reconstructs byte for byte.\nProduction still matches the imported baseline: {(result.Report.ProductionMatchesImport ? "Yes" : "No - production differs or is unavailable")}\n\nProduction JSON is not written by working-library saves. Use Library History and Publishing to review and explicitly publish a release.", "Working Library Verification");
 		}
 		catch (Exception exception) { LogService.LogException("Working-library verification failed.", exception); DialogService.Show(exception.Message, "Working Library Verification"); }
 		finally { _isOpen = false; }
@@ -340,6 +430,7 @@ internal static class TemplateAdministrationService
 		_isOpen = true;
 		try
 		{
+			RequireSharedRetirement();
 			string path = ConfiguredPath();
 			var document = await Task.Run(() => TemplateWorkingLibrary.Load(path));
 			var plan = await Task.Run(() => TemplateRetirement.Prepare(document, target));
@@ -364,6 +455,7 @@ internal static class TemplateAdministrationService
 			var entries = await Task.Run(() => TemplateWorkingLibrary.Open(path).Retirements());
 			var window = new RetiredTemplatesWindow(FrameworkApplication.Current.MainWindow, path, entries, async (entry, owner) =>
 			{
+				RequireSharedRetirement();
 				CheckLibrary(path);
 				var current = await Task.Run(() => TemplateWorkingLibrary.Load(path));
 				entry = await Task.Run(() => TemplateWorkingLibrary.Hydrate(entry, current));
@@ -382,9 +474,15 @@ internal static class TemplateAdministrationService
 		finally { _isOpen = false; }
 	}
 
-	private static async Task<bool> ReviewAsync(TemplateConfigDocument original, TemplateConfigDocument proposed, Window owner, string explanation, string action = "Save changes", string title = "Administration - Review template changes", System.Collections.Generic.IReadOnlyList<TemplateValueChange> changes = null, string acknowledgementText = null)
+	private static void RequireSharedRetirement()
 	{
-		if (original.IsWorkingLibrary) PortableWorkingLibrary.AssertWritable(original.WorkingDatabasePath);
+		if (TemplateWorkingLibrary.ActiveDraftName != null)
+			throw new InvalidOperationException("Keep the open draft and return to the shared library to retire or restore an archived template.");
+	}
+
+	private static async Task<bool> ReviewAsync(TemplateConfigDocument original, TemplateConfigDocument proposed, Window owner, string explanation, string action = "Save changes", string title = "Administration - Review template changes", System.Collections.Generic.IReadOnlyList<TemplateValueChange> changes = null, string acknowledgementText = null, bool checkWritable = true)
+	{
+		if (checkWritable && original.IsWorkingLibrary) PortableWorkingLibrary.AssertWritable(original.WorkingDatabasePath);
 		var baseline = await CommonFunctions.ValidateConfigurationAsync(original.ReadConfig());
 		var report = await CommonFunctions.ValidateConfigurationAsync(proposed.ReadConfig());
 		var newErrors = report.Errors.Except(baseline.Errors).ToArray();
@@ -439,7 +537,7 @@ internal static class TemplateAdministrationService
 				{
 					if (!await ReviewAsync(document, edited, Application.Current.Windows.OfType<TemplateCompositionWindow>().FirstOrDefault() ?? FrameworkApplication.Current.MainWindow, session != null ? session.SharedChangesMessage() ?? "" : (model.IsFreeDraw ? "Free draw: captured coordinates are omitted. Spatial parts use the new placement sketch; attributes and internal associations are retained." : "Fixed geometry: captured shapes and relative positions are retained."))) return false;
 				}
-				await Task.Run(() => edited.Save((session == null ? "Create template: " : "Edit template: ") + model.Name));
+				await Task.Run(() => edited.Save(session?.RevisionNote ?? "Create template: " + model.Name));
 				savedMessage = TemplateWorkingLibrary.SavedMessage(edited, "Template saved.");
 				return true;
 			}) { Owner = FrameworkApplication.Current.MainWindow };
