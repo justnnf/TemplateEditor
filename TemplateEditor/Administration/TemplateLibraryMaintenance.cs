@@ -83,13 +83,24 @@ internal static class TemplateLibraryMaintenance
 		var entries = selected?.DistinctBy(entry => entry.Pointer).ToArray() ?? Array.Empty<TemplateLibraryEntry>();
 		if (entries.Length == 0) throw new ArgumentException("Check at least one library entry.");
 		var catalog = Catalog(document).ToDictionary(entry => entry.Pointer);
+		foreach (var entry in entries)
+			if (!catalog.TryGetValue(entry.Pointer, out var actual) || actual != entry) throw new ArgumentException("The selected library entries changed. Reopen template management.");
+		var config = document.ReadConfig(); var resolved = TemplateCache.ResolveGroupParts(config.SimpleTemplates, config.GroupTemplates);
+		var selectedGroups = entries.Where(entry => entry.Kind == "Group").Select(entry => config.GroupTemplates[entry.Index]).ToHashSet();
+		var definitionIndices = config.SimpleTemplates.Select((definition, index) => (definition, index))
+			.Where(item => item.definition != null).ToDictionary(item => item.definition, item => item.index);
+		var selectedDefinitions = selectedGroups.SelectMany(group => group.SimpleTemplates ?? new()).Select(reference =>
+		{
+			if (reference == null || !resolved.TryGetValue(reference, out var definition))
+				throw new ArgumentException("A selected group contains an unresolved part. Repair the group before changing its status.");
+			return catalog["/SimpleTemplates/" + definitionIndices[definition]];
+		});
 		var proposed = document.Fork(); var changes = new List<TemplateValueChange>();
 		var originals = new Dictionary<string, JsonElement[]> { ["SimpleTemplates"] = Entries(document, "SimpleTemplates"), ["GroupTemplates"] = Entries(document, "GroupTemplates") };
 		var replacements = new Dictionary<string, Dictionary<int, JsonElement>> { ["SimpleTemplates"] = new(), ["GroupTemplates"] = new() };
 		var changedDefinitions = new HashSet<int>();
-		foreach (var entry in entries)
+		foreach (var entry in entries.Concat(selectedDefinitions).DistinctBy(entry => entry.Pointer))
 		{
-			if (!catalog.TryGetValue(entry.Pointer, out var actual) || actual != entry) throw new ArgumentException("The selected library entries changed. Reopen template management.");
 			if (entry.Status == status) continue;
 			string raw = originals[entry.ArrayName][entry.Index].GetRawText();
 			var isolated = TemplateConfigDocument.FromUtf8(Encoding.UTF8.GetBytes("{\"SimpleTemplates\":[" + (entry.Kind == "Simple" ? raw : "") + "],\"GroupTemplates\":[" + (entry.Kind == "Group" ? raw : "") + "]}"));
@@ -99,11 +110,10 @@ internal static class TemplateLibraryMaintenance
 			if (entry.Kind == "Simple") changedDefinitions.Add(entry.Index);
 		}
 		foreach (var array in replacements) proposed.ReplaceLibraryEntriesAt(array.Key, array.Value);
-		var config = document.ReadConfig(); var resolved = TemplateCache.ResolveGroupParts(config.SimpleTemplates, config.GroupTemplates);
 		var definitions = changedDefinitions.Select(index => config.SimpleTemplates[index]).ToHashSet();
-		var owners = config.GroupTemplates.Where(group => group?.SimpleTemplates?.Any(reference => reference != null && resolved.TryGetValue(reference, out var definition) && definitions.Contains(definition)) == true).Select(group => group.Name).Distinct().OrderBy(name => name, StringComparer.OrdinalIgnoreCase).ToArray();
+		var owners = config.GroupTemplates.Where(group => !selectedGroups.Contains(group) && group?.SimpleTemplates?.Any(reference => reference != null && resolved.TryGetValue(reference, out var definition) && definitions.Contains(definition)) == true).Select(group => group.Name).Distinct().OrderBy(name => name, StringComparer.OrdinalIgnoreCase).ToArray();
 		string impact = owners.Length == 0 ? "" : "\n\nChanged simple definitions are used by these groups (their own Status flags are retained):\n" + string.Join("\n", owners.Take(20)) + (owners.Length > 20 ? $"\nPlus {owners.Length - 20} other groups." : "");
-		return new(proposed, changes, $"Set {changes.Count} checked entries to {status}. Group flags do not cascade to parts. Only checked simple definitions change, including their use in other groups. Names, categories, attributes, geometry and associations are retained. Obsolete templates remain placeable. These changes stay in the working library until explicit publication." + impact);
+		return new(proposed, changes, $"Set {changes.Count} entries to {status}, including the parts of checked groups. Obsolete templates remain placeable. These changes stay in the working library until explicit publication." + impact);
 	}
 
 	public static TemplateLibraryEntry ResolveTarget(TemplateConfigDocument document, DisplayTemplate target)

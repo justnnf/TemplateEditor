@@ -9,6 +9,16 @@ namespace TemplateEditor.Tests;
 public sealed class TemplateEditorSchemaTests
 {
     [Theory]
+    [InlineData("owner.L0ElectricDevice", "ElectricDevice")]
+    [InlineData("L12_ElectricJunctionObject", "ElectricJunctionObject")]
+    [InlineData("L7StructureBoundary", "StructureBoundary")]
+    [InlineData("L0MaintenanceAssets", "L0MaintenanceAssets")]
+    public void CaptureCanonicalizesOnlyRecognizedNumberedDatasets(string source, string expected)
+    {
+        Assert.Equal(expected, UtilityNetworkLayerNames.Canonical(UtilityNetworkLayerNames.Unqualified(source)));
+    }
+
+    [Theory]
     [InlineData("\"Half Pour\"", "\"Full Pour\"")]
     [InlineData("2", "1")]
     [InlineData("2.00", "1")]

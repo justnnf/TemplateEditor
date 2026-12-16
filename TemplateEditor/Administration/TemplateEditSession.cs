@@ -62,9 +62,9 @@ internal sealed class TemplateEditSession
 			capture.Parts.Add(CreatePart(index, -1, null));
 		}
 		capture.Notes.Add("Removing a part also removes its internal associations and any definition no longer used by a group. Shared changes are identified before saving.");
-		Draft = new TemplateCompositionViewModel(capture, isEditing: true)
+		Draft = new TemplateCompositionViewModel(capture, isEditing: true, initialStatus: Text(_item, "Status"))
 		{
-			IsEditingSimple = _groupIndex < 0, TemplateStatus = Text(_item, "Status"), Name = Text(_item, "Name"), Description = Text(_item, "Description"), Category = Text(_item, "TemplateType"), SourceLabel = document.SourcePath,
+			IsEditingSimple = _groupIndex < 0, Name = Text(_item, "Name"), Description = Text(_item, "Description"), Category = Text(_item, "TemplateType"), SourceLabel = document.SourcePath,
 			IsLayoutEditable = _groupIndex >= 0 && capture.Parts.FirstOrDefault()?.OriginalFeatureId == 1 && capture.Parts[0].IsSpatial &&
 				capture.Parts.All(part => part.IsSpatial || part.GeometryKind == "Table") && _config.GroupTemplates[_groupIndex].SimpleTemplates.All(part => part.SketchType == null)
 		};
@@ -108,10 +108,21 @@ internal sealed class TemplateEditSession
 
 	private TemplateConfigDocument Apply(Dictionary<string, int[]> originalArrayIndices)
 	{
-		if (_groupIndex >= 0 && Draft.Name != Text(_item, "Name")) throw new ArgumentException("Group names are retained. Rename individual simple templates in Layout & Associations.");
+		string originalName = Text(_item, "Name");
+		if (_groupIndex >= 0 && Draft.Name != originalName)
+		{
+			if (!Draft.LayerNamesRepaired || Draft.Name != UtilityNetworkLayerNames.Canonical(originalName))
+				throw new ArgumentException("Group names are retained except when correcting a numbered layer name.");
+			if (_config.SimpleTemplates.Any(item => Same(item?.Name, Draft.Name)) ||
+				_config.GroupTemplates.Where((_, index) => index != _groupIndex).Any(item => Same(item?.Name, Draft.Name)))
+				throw new ArgumentException($"The template name '{Draft.Name}' is already used in this library.");
+		}
 		var renames = DefinitionRenames();
 		var result = _document.Fork();
+		if (_groupIndex >= 0) SetText(result, _pointer, _item, "Name", Draft.Name);
 		foreach (var rename in renames) result.SetValue($"/SimpleTemplates/{rename.Key}/Name", rename.Value);
+		foreach (var change in GroupLayerChanges())
+			result.SetValue($"/SimpleTemplates/{change.Key}/GroupLayer", change.Value);
 		for (int groupIndex = 0; groupIndex < _config.GroupTemplates.Count; groupIndex++)
 		{
 			var references = _config.GroupTemplates[groupIndex]?.SimpleTemplates;
@@ -208,7 +219,7 @@ internal sealed class TemplateEditSession
 
 	public string SharedChangesMessage()
 	{
-		var changed = AttributeChanges().Keys.Concat(DefinitionRenames().Keys).Concat(StatusChanges().Keys).ToHashSet();
+		var changed = AttributeChanges().Keys.Concat(DefinitionRenames().Keys).Concat(StatusChanges().Keys).Concat(GroupLayerChanges().Keys).ToHashSet();
 		var affected = _config.GroupTemplates.Where((group, index) => index != _groupIndex && group?.SimpleTemplates?.Any(reference => reference != null && _resolved.TryGetValue(reference, out var definition) && changed.Contains(_config.SimpleTemplates.IndexOf(definition))) == true).Select(group => group.Name).Distinct().ToArray();
 		var removal = "";
 		if (_groupIndex >= 0 && Draft.MembershipChanged)
@@ -222,8 +233,12 @@ internal sealed class TemplateEditSession
 				removal += "\n\nSimple definitions no longer used by any group will be removed from the working templates:\n" + string.Join("\n", unused.OrderBy(index => index).Select(index => _config.SimpleTemplates[index].Name));
 			removal += "\n\nDefinitions still used by a group are retained." + (Draft.OriginChanged ? " Remaining parts are rebased to the new origin and association IDs are updated." : " Remaining geometry and part IDs are retained.");
 		}
-		return affected.Length == 0 ? (removal.Length == 0 ? null : removal) : removal + "\n\nThe edited simple definitions (names/defaults/status) are shared with these other templates:\n\n" + string.Join("\n", affected.Take(12)) + (affected.Length > 12 ? $"\n…and {affected.Length - 12} more" : "") + "\n\nSave these shared changes?";
+		return affected.Length == 0 ? (removal.Length == 0 ? null : removal) : removal + "\n\nThe edited simple definitions are shared with these other templates:\n\n" + string.Join("\n", affected.Take(12)) + (affected.Length > 12 ? $"\n…and {affected.Length - 12} more" : "") + "\n\nSave these shared changes?";
 	}
+
+	private Dictionary<int, string> GroupLayerChanges() => Draft.Parts
+		.Where(part => part.Dataset != _config.SimpleTemplates[part.OriginalDefinitionIndex].GroupLayer)
+		.GroupBy(part => part.OriginalDefinitionIndex).ToDictionary(group => group.Key, group => group.First().Dataset);
 
 	private Dictionary<int, string> StatusChanges()
 	{

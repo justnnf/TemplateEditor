@@ -69,7 +69,7 @@
     <Label Content="Ch_ange" Target="{Binding ElementName=ChangeAction}" Padding="0,0,8,0" VerticalAlignment="Center"/>
     <ComboBox x:Name="ChangeAction" Grid.Column="1" ItemsSource="{Binding ChangeActions}" SelectedItem="{Binding ChangeAction}" AutomationProperties.Name="Bulk change type"/>
     <ComboBox x:Name="TargetCategory" Grid.Column="3" ItemsSource="{Binding Categories}" Text="{Binding TargetCategory, UpdateSourceTrigger=PropertyChanged}" IsEditable="True" IsTextSearchEnabled="False" AutomationProperties.Name="Existing or new category" Visibility="{Binding IsCategoryAction, Converter={StaticResource BoolVisible}}"/>
-    <ComboBox x:Name="TargetStatus" Grid.Column="3" ItemsSource="{Binding StatusChoices}" SelectedItem="{Binding TargetStatus}" AutomationProperties.Name="New Active or Obsolete status for checked templates" Visibility="{Binding IsStatusAction, Converter={StaticResource BoolVisible}}" ToolTip="Choose Active or Obsolete for the checked entries. Group changes do not cascade to parts."/>
+    <ComboBox x:Name="TargetStatus" Grid.Column="3" ItemsSource="{Binding StatusChoices}" SelectedItem="{Binding TargetStatus}" AutomationProperties.Name="New Active or Obsolete status for checked templates" Visibility="{Binding IsStatusAction, Converter={StaticResource BoolVisible}}" ToolTip="Choose Active or Obsolete for the checked entries and all parts of checked groups."/>
    </Grid>
    <TextBlock Text="Saves a working revision. Production changes only when you publish." TextWrapping="Wrap" Foreground="{DynamicResource Esri_TextStyleSubduedBrush}" Margin="0,0,0,6"/>
 

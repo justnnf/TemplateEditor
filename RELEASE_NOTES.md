@@ -1,5 +1,19 @@
 # Release notes
 
+## 3.5.24
+
+- **Inline multi-part editing.** Select multiple rows with **Ctrl** or **Shift** in Template Parts. The regular Default Attributes grid can edit, add, or remove defaults for parts with the same dataset and subtype. It shows compatible fields and flags mixed values.
+
+## 3.5.23
+
+- **Group status.** Changing a group to Active or Obsolete also updates its parts in Edit Template and Manage Templates. **Match part status** aligns existing mixed groups. Save review identifies other groups that use the affected definitions.
+- **Multi-part defaults.** Introduced editing, adding, and removing defaults for selected parts from Edit Template. The workflow started in a separate dialog and moved into the regular grid in 3.5.24.
+
+## 3.5.22
+
+- **Preview overwrites.** Export JSON Preview asks before replacing an existing preview file and defaults to **No**. Production JSON remains a publishing destination.
+- **Layer name repair.** Capture uses standard Utility Network names for recognized numbered layers such as `L0ElectricDevice`. **Fix layer names** corrects saved targets and eligible generated names through the working-library save review.
+
 ## 3.5.21
 
 - **Save review after removing a group part.** The review matches surviving parts, associations, and definitions to their original entries. Removing a part shows the removals and any real edits, even when later entries shift position in the library.

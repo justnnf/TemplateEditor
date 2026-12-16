@@ -260,11 +260,13 @@ public sealed class TemplateLibraryMaintenanceTests
     }
 
     [Fact]
-    public void BulkGroupStatusDoesNotCascadeAndPreservesEveryOtherRawEntry()
+    public void BulkGroupStatusCascadesOnlyToResolvedParts()
     {
         var document=Document();var selected=Entry(document,"G");var plan=TemplateLibraryMaintenance.AssignStatus(document,new[]{selected,selected},"Obsolete");
-        Assert.Single(plan.Changes);Assert.Equal("Obsolete",plan.Proposed.ReadConfig().GroupTemplates[0].Status);Assert.All(plan.Proposed.ReadConfig().SimpleTemplates,item=>Assert.Equal("Active",item.Status));
-        Assert.Equal(RawEntries(document,"SimpleTemplates"),RawEntries(plan.Proposed,"SimpleTemplates"));Assert.Equal(RawEntries(document,"GroupTemplates")[1],RawEntries(plan.Proposed,"GroupTemplates")[1]);
+        Assert.Equal(4,plan.Changes.Count);Assert.Equal("Obsolete",plan.Proposed.ReadConfig().GroupTemplates[0].Status);
+        Assert.All(plan.Proposed.ReadConfig().SimpleTemplates.Take(3),item=>Assert.Equal("Obsolete",item.Status));
+        Assert.Equal(RawEntries(document,"SimpleTemplates")[3],RawEntries(plan.Proposed,"SimpleTemplates")[3]);
+        Assert.Equal(RawEntries(document,"GroupTemplates")[1],RawEntries(plan.Proposed,"GroupTemplates")[1]);Assert.Contains("H",plan.Explanation);
         Assert.True(plan.Proposed.GetUtf8().AsSpan().StartsWith(new byte[]{0xef,0xbb,0xbf}));Assert.Contains("2.00",Encoding.UTF8.GetString(plan.Proposed.GetUtf8()));Assert.False(document.HasChanges);
     }
     [Fact]

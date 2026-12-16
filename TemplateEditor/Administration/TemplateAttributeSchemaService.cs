@@ -84,7 +84,8 @@ internal static class TemplateAttributeSchemaService
 			foreach (var member in map.GetLayersAsFlattenedList().OfType<IDisplayTable>().Concat(map.GetStandaloneTablesAsFlattenedList().OfType<IDisplayTable>()))
 			{
 				Table table = member.GetTable();
-				if (!string.Equals(table.GetName().Split('.', '\\', '/').Last(), part.Dataset, StringComparison.OrdinalIgnoreCase)) { table.Dispose(); continue; }
+				string name = UtilityNetworkLayerNames.Canonical(UtilityNetworkLayerNames.Unqualified(table.GetName()));
+				if (!string.Equals(name, UtilityNetworkLayerNames.Canonical(part.Dataset), StringComparison.OrdinalIgnoreCase)) { table.Dispose(); continue; }
 				if (found != null)
 				{
 					bool same = Equals(found.GetPath(), table.GetPath());

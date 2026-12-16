@@ -64,10 +64,12 @@ Administration adds an **Admin** badge and library status to the existing librar
 ### Create and edit templates
 
 - Choose **Create Template from Selection** after preparing map features, attributes and associations.
+- Selection capture uses standard Utility Network layer names such as `ElectricDevice`. If an existing template has a numbered layer name such as `L0ElectricDevice`, open **Edit Template > Default Attributes > Fix layer names**. Review the corrected target and generated names before saving.
 - Choose fixed geometry or free draw. Free draw uses captured features for defaults and associations while geometry follows the placement sketch. Fixed capture requires supported geometry in a projected map.
 - Suggested names follow identifying attributes while **Auto** is enabled. Typing a custom name turns Auto off. Existing template and simple-part names can also be edited.
 - Right-click **Edit Template** to change names, descriptions, template types, defaults and parts. Choose an existing template type or enter a new one.
 - In **Default Attributes**, use **Search fields** to filter available fields by alias or schema name. Press **Down** to open the matching fields, select one, and click **+** to add it. The picker uses the active map schema, including fields outside your capture preferences.
+- Use **Ctrl** or **Shift** in **Template Parts** to select multiple rows and edit, add, or remove defaults in the same **Default Attributes** grid. The selection must share a dataset and subtype, and the grid offers compatible fields. **Mixed values** marks differences in existing defaults. Enter a new value to apply it to the selection.
 - Default inputs use subtype-specific domains from the active map. New coded-domain defaults save the selected description, such as `600 A` for **Load Break Ampacity**. Existing coded defaults keep their storage format. **Not Applicable** values can be hidden.
 - Attribute values such as `G&W ELECTRIC` stay readable in Edit Template, change review, and newly written library JSON. The add-in also reads older JSON escapes such as `\u0026` as their original characters.
 - Reorder parts, choose the origin or remove a part. Removing a part also removes its internal associations and its simple definition if no group still uses it. Pan and zoom the preview and resize the parts pane.
@@ -76,6 +78,8 @@ Administration adds an **Admin** badge and library status to the existing librar
 ### Manage Templates
 
 Use **Manage Templates** for bulk categories, Active/Obsolete flags and default attributes. Groups expand to show their parts.
+
+Changing a group's **Active** or **Obsolete** status in **Edit Template** or **Manage Templates** also updates its parts. In **Edit Template**, use **Match part status** to align an existing mixed group. The save review identifies other groups that use a changed part definition.
 
 For default attributes, check templates, load their fields with the intended map active, choose a field and set values for applicable schemas. Checking a group includes its resolved simple definitions. Domain choices and typed inputs reflect each schema; fields need not already be stored as defaults.
 
@@ -117,7 +121,7 @@ If you already have a shared checkout, choose **Convert checkout to draft** and 
 ## Review and publish
 
 1. Open **Library Health** to inspect structure and active-map compatibility. Filter findings by severity or comparison with the last published release. Checks without coverage are identified explicitly.
-2. Use **Export JSON Preview** to inspect backwards-compatible output without changing production.
+2. Use **Export JSON Preview** to inspect backwards-compatible output. If the preview file exists, confirm before replacing it. Choose a separate file from the production JSON.
 3. Open **Library History and Publishing** and choose **Publish current working copy**. Enter a release name and edit the suggested notes as needed. The notes summarize the changes being reviewed.
 4. Review the template summary and full field details, including additions, changes, retirements, restores and shared-part impacts.
 5. Resolve blocking validation errors, acknowledge the review and explicitly publish.

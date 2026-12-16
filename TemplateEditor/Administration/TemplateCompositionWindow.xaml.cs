@@ -1,5 +1,6 @@
 using System;
 using System.ComponentModel;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -20,13 +21,22 @@ internal sealed partial class TemplateCompositionWindow : ProWindow
 	private bool _busy;
 	private bool _positioning;
 	private bool _switchingTab;
+	private bool _restoringPartSelection;
 	private object _previousTab;
 	private CancellationTokenSource _captureCancellation;
 	private double _partsWidth = 280;
+	public static readonly DependencyProperty AttributeEditorProperty =
+		DependencyProperty.Register(nameof(AttributeEditor), typeof(object), typeof(TemplateCompositionWindow));
+	public object AttributeEditor
+	{
+		get => GetValue(AttributeEditorProperty);
+		private set => SetValue(AttributeEditorProperty, value);
+	}
 	public TemplateCompositionWindow(TemplateCompositionViewModel draft, Func<TemplateCompositionViewModel, Task<bool>> commit)
 	{
 		InitializeComponent();
 		DataContext = _draft = draft;
+		AttributeEditor = draft.SelectedPart;
 		AdminIndicator.Status = TemplateWorkingLibrary.StatusLabel;
 		Activated += (_, _) => AdminIndicator.Status = TemplateWorkingLibrary.StatusLabel;
 		_commit = commit;
@@ -39,7 +49,13 @@ internal sealed partial class TemplateCompositionWindow : ProWindow
 		DpiChanged += (_, _) => Dispatcher.BeginInvoke(new Action(() => FitToMonitor(false)), DispatcherPriority.Loaded);
 		StateChanged += (_, _) => { if (WindowState == WindowState.Normal) Dispatcher.BeginInvoke(new Action(() => FitToMonitor(false)), DispatcherPriority.Loaded); };
 		draft.Parts.CollectionChanged += (_, _) => Reflow();
-		PropertyChangedEventHandler selectionChanged = (_, args) => { if (args.PropertyName == nameof(TemplateCompositionViewModel.SelectedPart) && draft.SelectedPart != null && PartsPane.IsVisible) PartsGrid.ScrollIntoView(draft.SelectedPart); };
+		PropertyChangedEventHandler selectionChanged = (_, args) =>
+		{
+			if (args.PropertyName != nameof(TemplateCompositionViewModel.SelectedPart) || _restoringPartSelection) return;
+			if (AttributeEditor is not TemplatePartAttributeSelection && PartsGrid.SelectedItems.Count <= 1)
+				AttributeEditor = draft.SelectedPart;
+			if (draft.SelectedPart != null && PartsPane.IsVisible) PartsGrid.ScrollIntoView(draft.SelectedPart);
+		};
 		draft.PropertyChanged += selectionChanged;
 		Closed += (_, _) => draft.PropertyChanged -= selectionChanged;
 	}
@@ -67,17 +83,25 @@ internal sealed partial class TemplateCompositionWindow : ProWindow
 	{
 		if (_draft == null) return;
 		double width = ActualWidth > 0 ? ActualWidth : Width, height = ActualHeight > 0 ? ActualHeight : Height;
-		bool sidebar = _draft.Parts.Count > 1 && width >= 900 && height >= 580;
-		PartsPane.Visibility = sidebar ? Visibility.Visible : Visibility.Collapsed;
+		bool hasPartsList = _draft.Parts.Count > 1;
+		bool sidebar = hasPartsList && width >= 900 && height >= 580;
+		PartsPane.Visibility = hasPartsList ? Visibility.Visible : Visibility.Collapsed;
+		Grid.SetColumnSpan(PartsPane, sidebar ? 1 : 3);
+		Grid.SetRowSpan(PartsPane, sidebar ? 2 : 1);
+		Grid.SetRowSpan(PartsSplitter, 2);
+		Grid.SetColumn(DetailsPane, sidebar ? 2 : 0);
+		Grid.SetColumnSpan(DetailsPane, sidebar ? 1 : 3);
+		PartsPane.Margin = sidebar ? new Thickness(0) : new Thickness(0, 0, 0, 6);
+		PartsGrid.MaxHeight = sidebar ? double.PositiveInfinity : height < 500 ? 76 : 128;
 		var partsColumn = EditorBody.ColumnDefinitions[0];
 		partsColumn.MinWidth = sidebar ? 200 : 0;
 		partsColumn.MaxWidth = sidebar ? Math.Max(200, width - 420) : double.PositiveInfinity;
 		partsColumn.Width = new GridLength(sidebar ? Math.Clamp(_partsWidth, 200, partsColumn.MaxWidth) : 0);
 		EditorBody.ColumnDefinitions[1].Width = new GridLength(sidebar ? 8 : 0);
 		PartsSplitter.Visibility = sidebar ? Visibility.Visible : Visibility.Collapsed;
+		SidebarLayoutActions.Visibility = sidebar ? Visibility.Visible : Visibility.Collapsed;
 		CompactLayoutActions.Visibility = sidebar ? Visibility.Collapsed : Visibility.Visible;
 		LayoutFooterScroll.MaxHeight = height < 480 ? 60 : height < 560 ? 90 : 180;
-		PartPicker.Visibility = _draft.Parts.Count > 1 && !sidebar ? Visibility.Visible : Visibility.Collapsed;
 		bool stackMetadata = width < 680;
 		Grid.SetColumnSpan(NamePanel, stackMetadata ? 3 : 1);
 		Grid.SetColumn(CategoryPanel, stackMetadata ? 0 : 2); Grid.SetRow(CategoryPanel, stackMetadata ? 1 : 0); Grid.SetColumnSpan(CategoryPanel, stackMetadata ? 3 : 1);
@@ -97,6 +121,52 @@ internal sealed partial class TemplateCompositionWindow : ProWindow
 	private void ZoomPreviewOut(object sender, RoutedEventArgs args) { LayoutPreview.ZoomBy(0.8); LayoutPreview.Focus(); }
 	private void FitPreview(object sender, RoutedEventArgs args) { LayoutPreview.FitAll(); LayoutPreview.Focus(); }
 	private void FocusPreviewPart(object sender, RoutedEventArgs args) { LayoutPreview.FocusSelected(); LayoutPreview.Focus(); }
+	private void PartsSelectionChanged(object sender, SelectionChangedEventArgs args)
+	{
+		if (_draft == null || _restoringPartSelection || !ReferenceEquals(args.OriginalSource, PartsGrid)) return;
+		var selected = PartsGrid.SelectedItems.Cast<CapturedTemplatePart>().ToArray();
+		var previous = AttributeEditor as TemplatePartAttributeSelection;
+		try
+		{
+			previous?.Commit();
+			var edit = selected.Length > 1 ? new TemplatePartAttributeSelection(_draft.Parts, selected) : null;
+			SetAttributeSelection(edit);
+		}
+		catch (Exception exception)
+		{
+			ValidationMessage.Text = exception.Message;
+			var restore = previous?.Parts ?? selected.Except(args.AddedItems.OfType<CapturedTemplatePart>())
+				.Concat(args.RemovedItems.OfType<CapturedTemplatePart>()).ToArray();
+			_restoringPartSelection = true;
+			try
+			{
+				PartsGrid.SelectedItems.Clear();
+				foreach (var part in restore)
+					if (_draft.Parts.Contains(part)) PartsGrid.SelectedItems.Add(part);
+			}
+			finally { _restoringPartSelection = false; }
+			if (previous == null) SetAttributeSelection(null);
+		}
+	}
+	private void SetAttributeSelection(TemplatePartAttributeSelection edit)
+	{
+		AttributeEditor = (object)edit ?? PartsGrid.SelectedItem ?? _draft.SelectedPart;
+		MultiPartStatus.Text = edit?.Status;
+		MultiPartStatus.Visibility = edit == null ? Visibility.Collapsed : Visibility.Visible;
+		if (edit != null) DetailsTabs.SelectedItem = DefaultsTab;
+		LayoutTab.IsEnabled = JsonTab.IsEnabled = SidebarLayoutActions.IsEnabled = CompactLayoutActions.IsEnabled = edit == null;
+	}
+	private void MatchPartStatus(object sender, RoutedEventArgs args)
+	{
+		_draft.MatchPartStatus();
+		ValidationMessage.Text = "Part statuses now match the group. Review and save the template to keep these changes.";
+	}
+	private void RepairLayerNames(object sender, RoutedEventArgs args)
+	{
+		_draft.RepairLayerNames();
+		ValidationMessage.Text = "Layer names corrected. Review the changes before saving.";
+		AttributeSearch.Focus();
+	}
 	private void AttributeSearchKeyDown(object sender, System.Windows.Input.KeyEventArgs args)
 	{
 		if (args.Key != System.Windows.Input.Key.Down || !AvailableFields.HasItems) return;
@@ -106,13 +176,29 @@ internal sealed partial class TemplateCompositionWindow : ProWindow
 	}
 	private void AddAttribute(object sender, RoutedEventArgs args)
 	{
-		try { _draft.SelectedPart?.AddAttribute(AvailableFields.SelectedItem as TemplateFieldSchema); ValidationMessage.Text = "Field added. Set its default value before saving."; }
+		if (AvailableFields.SelectedItem is not TemplateFieldSchema field) return;
+		try
+		{
+			if (AttributeEditor is TemplatePartAttributeSelection edit) ApplySelectionEdit(edit, new(field.Name, null, AddOnly: true));
+			else _draft.SelectedPart?.AddAttribute(field);
+			ValidationMessage.Text = "Field added. Set its default value before saving.";
+		}
 		catch (Exception exception) { ValidationMessage.Text = exception.Message; }
 	}
 	private void RemoveAttribute(object sender, RoutedEventArgs args)
 	{
-		try { _draft.SelectedPart?.RemoveAttribute(AttributeGrid.SelectedItem as TemplateAttributeRow); }
+		if (AttributeGrid.SelectedItem is not TemplateAttributeRow row) return;
+		try
+		{
+			if (AttributeEditor is TemplatePartAttributeSelection edit) ApplySelectionEdit(edit, new(row.Field, null));
+			else _draft.SelectedPart?.RemoveAttribute(row);
+		}
 		catch (Exception exception) { ValidationMessage.Text = exception.Message; }
+	}
+	private void ApplySelectionEdit(TemplatePartAttributeSelection edit, TemplatePartDefaultEdit change)
+	{
+		edit.Commit(change);
+		SetAttributeSelection(new TemplatePartAttributeSelection(_draft.Parts, edit.Parts) { AttributeSearchText = edit.AttributeSearchText });
 	}
 
 	private async void SaveChanges(object sender, RoutedEventArgs args)
@@ -121,6 +207,11 @@ internal sealed partial class TemplateCompositionWindow : ProWindow
 		SetBusy(true);
 		try
 		{
+			if (AttributeEditor is TemplatePartAttributeSelection edit)
+			{
+				edit.Commit();
+				SetAttributeSelection(new TemplatePartAttributeSelection(_draft.Parts, edit.Parts) { AttributeSearchText = edit.AttributeSearchText });
+			}
 			ValidationMessage.Text = _draft.IsWorkingLibrary ? "Saving a working revision to SQLite…" : "Saving template and archiving the previous config…";
 			_draft.SchemaStatus = await TemplateAttributeSchemaService.LoadAsync(_draft.Parts);
 			foreach (var part in _draft.Parts)
@@ -199,7 +290,8 @@ internal sealed partial class TemplateCompositionWindow : ProWindow
 	private void OnClosing(object sender, CancelEventArgs args)
 	{
 		if (_busy && !_accepted) { _captureCancellation?.Cancel(); args.Cancel = true; return; }
-		if (!_accepted && _draft.HasEdits && DialogService.Show("Discard the unsaved template edits? The config has not been changed.", "Template Editor", MessageBoxButton.YesNo) != MessageBoxResult.Yes)
+		if (!_accepted && (_draft.HasEdits || AttributeEditor is TemplatePartAttributeSelection { HasChanges: true }) &&
+			DialogService.Show("Discard the unsaved template edits? The config has not been changed.", "Template Editor", MessageBoxButton.YesNo) != MessageBoxResult.Yes)
 			args.Cancel = true;
 	}
 }

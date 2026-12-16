@@ -126,7 +126,7 @@ internal static class TemplateSelectionCaptureService
 			string subtypeField = definition.GetSubtypeField();
 			object subtypeCode = string.IsNullOrEmpty(subtypeField) ? null : row[subtypeField];
 			Subtype subtype = subtypes.FirstOrDefault(item => string.Equals(Convert.ToString(item.GetCode(), CultureInfo.InvariantCulture), Convert.ToString(subtypeCode, CultureInfo.InvariantCulture), StringComparison.Ordinal));
-			string dataset = table.GetName().Split('.', '\\', '/').Last();
+			string dataset = UtilityNetworkLayerNames.Canonical(UtilityNetworkLayerNames.Unqualified(table.GetName()));
 			var defaults = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
 			var sourceValues = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase);
 			var allowed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

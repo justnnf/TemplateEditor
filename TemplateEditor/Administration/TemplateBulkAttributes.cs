@@ -66,6 +66,11 @@ internal static class TemplateBulkAttributes
     private static JsonElement Store(BulkAttributeTarget target, TemplateFieldSchema schema, JsonElement input)
     {
         JsonElement original = Current(target, schema.Name, out bool exists);
+        return StoreValue(schema, input, original, exists);
+    }
+
+    internal static JsonElement StoreValue(TemplateFieldSchema schema, JsonElement input, JsonElement original, bool exists)
+    {
         if (schema.IsCodedDomain || schema.Choices.Count > 0)
         {
             var matches = schema.Choices.Where(choice => EqualScalar(choice.Code, input)).ToArray();

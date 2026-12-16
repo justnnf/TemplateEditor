@@ -40,6 +40,61 @@ public sealed class SqliteWorkingLibraryTests
     }
 
     [Fact]
+    public void PreviewCanReplaceAnApprovedExportAndProtectsBothProductionPaths()
+    {
+        using var files = new Files();
+        var repo = files.Import();
+        string preview = files.PathFor("preview.json");
+        string otherProduction = files.PathFor("configured-production.json");
+        File.WriteAllText(preview, "previous preview");
+        File.WriteAllText(otherProduction, "configured production");
+        Assert.Throws<IOException>(() => repo.ExportPreview(preview));
+        Assert.Equal("previous preview", File.ReadAllText(preview));
+        repo.ExportPreview(preview, overwrite: true);
+        Assert.Equal(SourceBytes(), File.ReadAllBytes(preview));
+        Assert.Throws<IOException>(() => repo.ExportPreview(files.Source, overwrite: true));
+        var configured = new SqliteWorkingLibrary(files.Database, otherProduction);
+        Assert.Throws<IOException>(() => configured.ExportPreview(otherProduction, overwrite: true));
+        Assert.Throws<IOException>(() => configured.ExportPreview(files.Source, overwrite: true));
+        Assert.Equal(SourceBytes(), File.ReadAllBytes(files.Source));
+        Assert.Equal("configured production", File.ReadAllText(otherProduction));
+    }
+
+    [Fact]
+    public void RepairCorrectsNumberedLayersAndSharedPartReferencesInTheWorkingLibrary()
+    {
+        using var files = new Files();
+        var repo = files.Import();
+        var draft = repo.ReadDocument();
+        const string capturedName = "L0ElectricDevice | L0ElectricDevice | Switch";
+        draft.SetStringProperty("/SimpleTemplates/0", "Name", capturedName);
+        draft.SetStringProperty("/SimpleTemplates/0", "GroupLayer", "L0ElectricDevice");
+        draft.SetStringProperty("/GroupTemplates/0", "Name", "L0ElectricDevice");
+        draft.SetStringProperty("/GroupTemplates/0/SimpleTemplates/0", "Name", capturedName);
+        draft.SetStringProperty("/GroupTemplates/1/SimpleTemplates/0", "Name", capturedName);
+        draft.Save();
+        var original = repo.ReadDocument();
+        var session = new TemplateEditSession(original, new DisplayTemplate { Name = "L0ElectricDevice" });
+        Assert.True(session.Draft.CanRepairLayerNames);
+        session.Draft.RepairLayerNames();
+        Assert.False(session.Draft.CanRepairLayerNames);
+        Assert.Contains("H", session.SharedChangesMessage());
+        var (edited, changes) = session.ApplyForReview();
+        Assert.Contains(changes, change => change.Field.EndsWith(" / GroupLayer") && change.After == "\"ElectricDevice\"");
+        edited.Save();
+
+        var saved = repo.ReadDocument();
+        var config = saved.ReadConfig();
+        Assert.Equal("ElectricDevice", config.SimpleTemplates[0].GroupLayer);
+        Assert.Equal("ElectricDevice | ED | Switch", config.SimpleTemplates[0].Name);
+        Assert.Equal("ElectricDevice", config.GroupTemplates[0].Name);
+        Assert.All(config.GroupTemplates, group => Assert.Equal(config.SimpleTemplates[0].Name, group.SimpleTemplates[0].Name));
+        Assert.Equal(original.WorkingState.EntryIds["SimpleTemplates"], saved.WorkingState.EntryIds["SimpleTemplates"]);
+        Assert.Equal(original.WorkingState.EntryIds["GroupTemplates"], saved.WorkingState.EntryIds["GroupTemplates"]);
+        Assert.Equal(SourceBytes(), File.ReadAllBytes(files.Source));
+    }
+
+    [Fact]
     public void DomainDescriptionsStayReadableInTemplateEditsAndPreviewExports()
     {
         using var files = new Files();

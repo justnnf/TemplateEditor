@@ -20,6 +20,7 @@ internal sealed class TemplateAttributeRow : INotifyPropertyChanged, IDataErrorI
 	private readonly bool _storeDescription;
 	private readonly bool _storeStringCode;
 	private TemplateDomainChoice _selectedChoice;
+	private bool _mixedValueEdited;
 	public event PropertyChangedEventHandler PropertyChanged;
 	public string Field { get; }
 	public string Alias => string.IsNullOrWhiteSpace(_schema?.Alias) ? Field : _schema.Alias;
@@ -27,6 +28,8 @@ internal sealed class TemplateAttributeRow : INotifyPropertyChanged, IDataErrorI
 	public bool HasDomain => _schema?.IsCodedDomain == true || _schema?.Choices.Count > 0;
 	public bool CanEdit => _schema?.IsEditable != false;
 	public bool IsSubtype => _schema?.IsSubtype == true;
+	public bool HasMixedValues { get; }
+	public bool ShowMixedValue => HasMixedValues && !_mixedValueEdited;
 	public List<TemplateDomainChoice> Choices { get; } = new();
 	public TemplateDomainChoice SelectedChoice
 	{
@@ -35,23 +38,25 @@ internal sealed class TemplateAttributeRow : INotifyPropertyChanged, IDataErrorI
 		{
 			if (value == null || ReferenceEquals(value, _selectedChoice)) return;
 			_selectedChoice = value;
+			_mixedValueEdited = true;
 			JsonElement stored = DomainValue(value);
 			_value = stored.ValueKind == JsonValueKind.String ? stored.GetString() : stored.GetRawText();
 			_type = stored.ValueKind switch { JsonValueKind.String => "Text", JsonValueKind.Null => "Null", JsonValueKind.True or JsonValueKind.False => "Boolean", _ => "Number" };
 			Changed(); Changed(nameof(Value));
 		}
 	}
-	public string Value { get => _value; set { if (_value == value) return; _value = value; if (_type == "Null" && !string.IsNullOrEmpty(value) && value != "null") _type = "Text"; Changed(); } }
+	public string Value { get => _value; set { if (_value == value) return; _value = value; _mixedValueEdited = true; if (_type == "Null" && !string.IsNullOrEmpty(value) && value != "null") _type = "Text"; Changed(); } }
 	public string ValueType { get => _type; set { _type = value; if (value == "Null") { _value = "null"; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Value))); } Changed(); } }
-	public bool HasChanges => _value != _originalValue || _type != _originalType;
+	public bool HasChanges => (HasMixedValues && _mixedValueEdited) || _value != _originalValue || _type != _originalType;
 	public bool HasError => !string.IsNullOrEmpty(Error);
 	public bool IsNotApplicable => !HasError && string.Equals((HasDomain && SelectedChoice?.IsLegacy == false ? SelectedChoice.Description : Value)?.Trim(), "Not Applicable", StringComparison.OrdinalIgnoreCase);
-	public string Error { get { try { ReadValue(); return ""; } catch (Exception exception) { return exception.Message; } } }
+	public string Error { get { if (ShowMixedValue) return ""; try { ReadValue(); return ""; } catch (Exception exception) { return exception.Message; } } }
 	public string this[string property] => Error;
 
-	public TemplateAttributeRow(string field, JsonElement value, TemplateFieldSchema schema = null, bool strictDomain = false)
+	public TemplateAttributeRow(string field, JsonElement value, TemplateFieldSchema schema = null, bool strictDomain = false, bool mixedValues = false)
 	{
 		Field = field;
+		HasMixedValues = mixedValues;
 		_original = value.Clone(); _schema = schema; _strictDomain = strictDomain;
 		_type = value.ValueKind switch { JsonValueKind.String => "Text", JsonValueKind.Number => "Number", JsonValueKind.True or JsonValueKind.False => "Boolean", JsonValueKind.Null => "Null", _ => "Unsupported" };
 		_value = value.ValueKind == JsonValueKind.String ? value.GetString() : value.GetRawText();
@@ -73,6 +78,7 @@ internal sealed class TemplateAttributeRow : INotifyPropertyChanged, IDataErrorI
 				(value.ValueKind != JsonValueKind.Number && (_selectedChoice == null ||
 					string.Equals(value.ToString(), _selectedChoice.Description, StringComparison.OrdinalIgnoreCase)));
 			_storeStringCode = value.ValueKind == JsonValueKind.String && !_storeDescription;
+			if (mixedValues) { _selectedChoice = null; return; }
 			if (_selectedChoice == null)
 			{
 				_selectedChoice = new TemplateDomainChoice(value.Clone(), value.ToString() + " (not in current domain)", true);
@@ -129,5 +135,6 @@ internal sealed class TemplateAttributeRow : INotifyPropertyChanged, IDataErrorI
 		PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Error)));
 		PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasError)));
 		PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsNotApplicable)));
+		if (HasMixedValues) PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShowMixedValue)));
 	}
 }

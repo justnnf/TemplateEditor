@@ -26,7 +26,18 @@ internal sealed class CapturedTemplatePart : INotifyPropertyChanged
 	public int OriginalDefinitionIndex { get; init; } = -1;
 	public int OriginalReferenceIndex { get; init; } = -1;
 	public int OriginalFeatureId { get; init; }
-	public string Dataset { get; init; }
+	private string _dataset;
+	public string Dataset
+	{
+		get => _dataset;
+		set
+		{
+			if (_dataset == value) return;
+			_dataset = value;
+			PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Dataset)));
+			PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Label)));
+		}
+	}
 	public string SubtypeLayer { get; init; }
 	public string AssetType { get; init; }
 	public long ObjectId { get; init; }
@@ -42,6 +53,19 @@ internal sealed class CapturedTemplatePart : INotifyPropertyChanged
 	private string _resolvedSubtypeValue;
 	private string _subtypeFieldName = "ASSETGROUP";
 	public bool RequiresSubtypeRefresh => ReadField(_defaultsJson, _subtypeFieldName) != (_resolvedSubtypeValue ?? ReadField(_baselineDefaults, _subtypeFieldName));
+	internal bool HasPendingSubtypeEdit => RequiresSubtypeRefresh || AttributeRows.Any(row => row.IsSubtype && row.HasChanges);
+	internal string AttributeSubtype
+	{
+		get
+		{
+			string stored = ReadField(DefaultsJson, _subtypeFieldName);
+			if (string.IsNullOrWhiteSpace(stored)) return SubtypeLayer ?? "";
+			if (!FieldSchemas.TryGetValue(_subtypeFieldName, out var schema)) return stored;
+			var value = JsonSerializer.SerializeToElement(stored);
+			var choice = schema.Choices.FirstOrDefault(item => item.Matches(value));
+			return choice?.Description ?? stored;
+		}
+	}
 	public IReadOnlyDictionary<string, TemplateFieldSchema> FieldSchemas { get; private set; } = new Dictionary<string, TemplateFieldSchema>(StringComparer.OrdinalIgnoreCase);
 	private List<TemplateAttributeRow> _attributeRows;
 	public string DefaultsJson
@@ -114,15 +138,19 @@ internal sealed class CapturedTemplatePart : INotifyPropertyChanged
 	{
 		get
 		{
-			string search = AttributeSearchText?.Trim() ?? "";
-			bool Matches(string text) => search.Length == 1
-				? text?.StartsWith(search, StringComparison.OrdinalIgnoreCase) == true
-				: text?.Contains(search, StringComparison.OrdinalIgnoreCase) == true;
 			return FieldSchemas.Values
-				.Where(field => (search.Length == 0 || Matches(field.Alias) || Matches(field.Name)) && field.CanUseAsDefault &&
+				.Where(field => MatchesFieldSearch(field, AttributeSearchText) && field.CanUseAsDefault &&
 					!AttributeRows.Any(row => string.Equals(row.Field, field.Name, StringComparison.OrdinalIgnoreCase)))
 				.OrderBy(field => field.Alias ?? field.Name, StringComparer.OrdinalIgnoreCase);
 		}
+	}
+	internal static bool MatchesFieldSearch(TemplateFieldSchema field, string searchText)
+	{
+		string search = searchText?.Trim() ?? "";
+		bool Matches(string text) => search.Length == 1
+			? text?.StartsWith(search, StringComparison.OrdinalIgnoreCase) == true
+			: text?.Contains(search, StringComparison.OrdinalIgnoreCase) == true;
+		return search.Length == 0 || Matches(field.Alias) || Matches(field.Name);
 	}
 	public void AddAttribute(TemplateFieldSchema field)
 	{
@@ -209,6 +237,8 @@ internal sealed class TemplateCompositionViewModel : INotifyPropertyChanged
 	public bool IsEditingSimple { get; set; }
 	public bool HasLayoutTab => !IsEditingSimple;
 	public bool IsNameReadOnly => IsEditing && !IsEditingSimple;
+	public bool CanRepairLayerNames => IsEditing && Parts.Any(part => UtilityNetworkLayerNames.HasServicePrefix(part.Dataset));
+	public bool LayerNamesRepaired { get; private set; }
 	private bool _showNotApplicableFields;
 	public bool ShowNotApplicableFields { get => _showNotApplicableFields; set { _showNotApplicableFields = value; Changed(); } }
 	public bool IsLayoutEditable { get; set; } = true;
@@ -270,8 +300,28 @@ internal sealed class TemplateCompositionViewModel : INotifyPropertyChanged
 	public string Name { get => _name; set { if (_name == value) return; if (!IsEditing && !_applyingSuggestedName) UseSuggestedName = false; _name = value; if (IsEditingSimple && Parts.Count == 1) Parts[0].TemplatePartName = value; Changed(); } }
 	public string Description { get => _description; set { if (_description == value) return; _description = value; Changed(); } }
 	private string _templateStatus = "Active";
-	public string TemplateStatus { get => _templateStatus; set { value = TemplatePublicationStatus.Normalize(value); if (_templateStatus == value) return; _templateStatus = value; if (IsEditingSimple && Parts.Count == 1) Parts[0].Status = value; Changed(); Changed(nameof(StatusChoices)); } }
+	public string TemplateStatus
+	{
+		get => _templateStatus;
+		set
+		{
+			value = TemplatePublicationStatus.Normalize(value);
+			if (_templateStatus == value) return;
+			_templateStatus = value;
+			HasEdits = true;
+			MatchPartStatus();
+			Changed();
+			Changed(nameof(StatusChoices));
+			Changed(nameof(CanMatchPartStatus));
+		}
+	}
 	public string[] StatusChoices => TemplatePublicationStatus.Choices(TemplateStatus);
+	public bool CanMatchPartStatus => !IsEditingSimple && (TemplateStatus is "Active" or "Obsolete") && Parts.Any(part => part.Status != TemplateStatus);
+	public void MatchPartStatus()
+	{
+		if (TemplateStatus is not ("Active" or "Obsolete")) return;
+		foreach (var part in Parts) part.Status = TemplateStatus;
+	}
 	public string Category { get => _category; set { if (_category == value) return; _category = value; Changed(); } }
 	public string RoundIncrement { get => _roundIncrement; set { if (_roundIncrement == value) return; _roundIncrement = value; Changed(); } }
 	public bool UseLineStart { get => _useLineStart; set { if (_useLineStart == value) return; _useLineStart = value; LayoutChanged = true; OriginChanged = true; Changed(); Changed(nameof(OriginCoordinates)); } }
@@ -300,9 +350,10 @@ internal sealed class TemplateCompositionViewModel : INotifyPropertyChanged
 		.Where(item => Parts.Any(part => part.Key == item.FromKey) && Parts.Any(part => part.Key == item.ToKey))
 		.Select(item => $"{item.Type}: part {Parts.ToList().FindIndex(part => part.Key == item.FromKey) + 1} to part {Parts.ToList().FindIndex(part => part.Key == item.ToKey) + 1} · terminals {item.FromTerminal} / {item.ToTerminal}"));
 
-	public TemplateCompositionViewModel(TemplateCapture capture, bool isEditing = false)
+	public TemplateCompositionViewModel(TemplateCapture capture, bool isEditing = false, string initialStatus = null)
 	{
 		IsEditing = isEditing; _useSuggestedName = !isEditing;
+		_templateStatus = TemplatePublicationStatus.Normalize(initialStatus);
 		_capture = capture ?? throw new ArgumentNullException(nameof(capture));
 		Parts = new ObservableCollection<CapturedTemplatePart>(capture.Parts);
 		_origin = isEditing ? Parts.FirstOrDefault(part => part.OriginalFeatureId == 1 && part.IsSpatial) : Parts.FirstOrDefault(part => part.IsSpatial);
@@ -322,6 +373,7 @@ internal sealed class TemplateCompositionViewModel : INotifyPropertyChanged
 		_capture = capture;
 		Parts.Clear();
 		foreach (var part in capture.Parts) { Parts.Add(part); ObservePart(part); }
+		MatchPartStatus();
 		_origin = Parts.FirstOrDefault(part => part.IsSpatial);
 		if (_origin != null) Parts.Move(Parts.IndexOf(_origin), 0);
 		SelectedPart = _origin ?? Parts.FirstOrDefault();
@@ -332,11 +384,51 @@ internal sealed class TemplateCompositionViewModel : INotifyPropertyChanged
 	private void ObservePart(CapturedTemplatePart part) => part.PropertyChanged += (_, args) =>
 	{
 		if (!Parts.Contains(part)) return;
-		if (args.PropertyName is nameof(CapturedTemplatePart.DefaultsJson) or nameof(CapturedTemplatePart.TemplatePartName) or nameof(CapturedTemplatePart.Status) or "AttributeEdited") HasEdits = true;
+		if (args.PropertyName is nameof(CapturedTemplatePart.DefaultsJson) or nameof(CapturedTemplatePart.TemplatePartName) or nameof(CapturedTemplatePart.Dataset) or nameof(CapturedTemplatePart.Status) or "AttributeEdited") HasEdits = true;
+		if (args.PropertyName == nameof(CapturedTemplatePart.Dataset)) Changed(nameof(CanRepairLayerNames));
 		if (args.PropertyName == nameof(CapturedTemplatePart.TemplatePartName) && IsEditingSimple) Name = part.TemplatePartName;
 		if (args.PropertyName == nameof(CapturedTemplatePart.Status) && IsEditingSimple) TemplateStatus = part.Status;
+		if (args.PropertyName == nameof(CapturedTemplatePart.Status)) Changed(nameof(CanMatchPartStatus));
 		if (args.PropertyName is nameof(CapturedTemplatePart.DefaultsJson) or nameof(CapturedTemplatePart.AttributeRows) or "AttributeEdited") UpdateSuggestedName();
 	};
+
+	public void RepairLayerNames()
+	{
+		if (!CanRepairLayerNames) return;
+		string originalName = Name;
+		string correctedName = Parts.Any(part => string.Equals(part.Dataset, originalName, StringComparison.OrdinalIgnoreCase))
+			? UtilityNetworkLayerNames.Canonical(originalName) : originalName;
+		var takenNames = new HashSet<string>(_existingTemplateNames, StringComparer.OrdinalIgnoreCase);
+		if (correctedName != originalName && !takenNames.Add(correctedName)) correctedName = originalName;
+		var repairedNames = new Dictionary<int, string>();
+		foreach (var part in Parts)
+		{
+			string originalLayer = part.Dataset;
+			bool repairLayer = UtilityNetworkLayerNames.HasServicePrefix(originalLayer);
+			if (repairLayer) part.Dataset = UtilityNetworkLayerNames.Canonical(originalLayer);
+
+			var segments = (part.TemplatePartName ?? "").Split('|', StringSplitOptions.TrimEntries);
+			bool repairFirst = correctedName != originalName &&
+				string.Equals(segments[0], originalName, StringComparison.OrdinalIgnoreCase);
+			bool repairClass = repairLayer && segments.Length > 1 &&
+				string.Equals(segments[1], originalLayer, StringComparison.OrdinalIgnoreCase);
+			if (repairFirst) segments[0] = correctedName;
+			if (repairClass) segments[1] = PartClassLabel(part.Dataset);
+			if (repairedNames.TryGetValue(part.OriginalDefinitionIndex, out var previous))
+				part.TemplatePartName = previous;
+			else if (repairFirst || repairClass)
+			{
+				string proposed = string.Join(" | ", segments);
+				if ((IsEditingSimple && proposed == correctedName) || takenNames.Add(proposed))
+				{
+					repairedNames.Add(part.OriginalDefinitionIndex, proposed);
+					part.TemplatePartName = proposed;
+				}
+			}
+		}
+		if (!IsEditingSimple) Name = correctedName;
+		LayerNamesRepaired = true;
+	}
 	public void MarkClean() { HasEdits = false; LayoutChanged = false; OriginChanged = false; MembershipChanged = false; }
 
 	public void SetOrigin(CapturedTemplatePart part)
@@ -377,6 +469,8 @@ internal sealed class TemplateCompositionViewModel : INotifyPropertyChanged
 
 	private void RefreshComposition()
 	{
+		Changed(nameof(CanRepairLayerNames));
+		Changed(nameof(CanMatchPartStatus));
 		for (int index = 0; index < Parts.Count; index++) Parts[index].Order = index + 1;
 		Changed(nameof(Parts));
 		Changed(nameof(Origin));
@@ -475,14 +569,16 @@ internal sealed class TemplateCompositionViewModel : INotifyPropertyChanged
 		return result;
 	}
 
+	private static string PartClassLabel(string dataset) => dataset switch
+	{
+		"ElectricDevice" => "ED", "ElectricLine" => "EL", "ElectricJunction" => "EJ",
+		"ElectricJunctionObject" => "EJO", "ElectricEdgeObject" => "EEO",
+		"StructureJunction" => "SJ", "StructureBoundary" => "SB", "StructureLine" => "SL", _ => dataset
+	};
+
 	private static string CreatePartName(string name, CapturedTemplatePart part)
 	{
-		string shortName = part.Dataset switch
-		{
-			"ElectricDevice" => "ED", "ElectricLine" => "EL", "ElectricJunction" => "EJ",
-			"ElectricJunctionObject" => "EJO", "ElectricEdgeObject" => "EEO",
-			"StructureJunction" => "SJ", "StructureBoundary" => "SB", "StructureLine" => "SL", _ => part.Dataset
-		};
+		string shortName = PartClassLabel(part.Dataset);
 		var labels = TemplateNameSuggestions.PartLabels(part);
 		string text = string.Join(" | ", new[] { Regex.Replace(name, @"\s+", ""), shortName, labels.Group, labels.Type }.Where(value => !string.IsNullOrWhiteSpace(value)));
 		foreach (var replacement in new[] { ("First Phase", "1st PH"), ("Second Phase", "2nd PH"), ("Third Phase", "3rd PH"), ("Conductor Info", "Cond. Info"), ("Three Phase", "3 PH"), ("Two Phase", "2 PH"), ("Single Phase", "1 PH"), ("Overhead", "OH"), ("Underground", "UG") })

@@ -390,14 +390,120 @@ public sealed class TemplateEditSessionTests
     }
 
     [Fact]
-    public void GroupPublicationFlagIsTokenPreservingAndIndependentOfItsParts()
+    public void GroupPublicationFlagCascadesToPartsAndSurfacesSharedImpact()
     {
         var doc=Document();var session=new TemplateEditSession(doc,Group());session.Draft.TemplateStatus="Obsolete";
         var result=session.Apply();var config=result.ReadConfig();Assert.Equal("Obsolete",config.GroupTemplates[0].Status);
-        Assert.All(config.SimpleTemplates,item=>Assert.Equal("Active",item.Status));Assert.Equal("Active",config.GroupTemplates[1].Status);
+        Assert.All(config.SimpleTemplates,item=>Assert.Equal("Obsolete",item.Status));Assert.Equal("Active",config.GroupTemplates[1].Status);
+        Assert.Contains("H", session.SharedChangesMessage());
         Assert.Contains("1.00e+0",Encoding.UTF8.GetString(result.GetUtf8()));Assert.Contains("2.00",Encoding.UTF8.GetString(result.GetUtf8()));Assert.False(doc.HasChanges);
         using var parsed=JsonDocument.Parse(result.GetUtf8());Assert.Equal("Obsolete",parsed.RootElement.GetProperty("GroupTemplates")[0].GetProperty("Status").GetString());
     }
+    [Fact]
+    public void OpeningAMixedStatusGroupKeepsItsFlagsUntilTheUserMatchesThem()
+    {
+        var document = Document();
+        document.SetStringProperty("/GroupTemplates/0", "Status", "Obsolete");
+        var session = new TemplateEditSession(document, Group());
+        Assert.True(session.Draft.CanMatchPartStatus);
+        Assert.Equal(document.GetUtf8(), session.Apply().GetUtf8());
+        session.Draft.MatchPartStatus();
+        Assert.False(session.Draft.CanMatchPartStatus);
+        Assert.All(session.Apply().ReadConfig().SimpleTemplates, part => Assert.Equal("Obsolete", part.Status));
+        session.Draft.TemplateStatus = "Active";
+        Assert.All(session.Apply().ReadConfig().SimpleTemplates, part => Assert.Equal("Active", part.Status));
+    }
+
+    [Fact]
+    public void MultiPartDefaultsSetAddAndRemoveWithDomainStorageAndSharedReview()
+    {
+        var doc = Document();
+        doc.SetStringProperty("/SimpleTemplates/1", "GroupLayer", "ElectricDevice");
+        var session = new TemplateEditSession(doc, Group());
+        var selected = session.Draft.Parts.Take(2).ToArray();
+        TemplateFieldSchema Domain(string name) => new()
+        {
+            Name = name, DataType = "Integer",
+            Choices = new() { new(JsonSerializer.SerializeToElement(3), "Closed") }
+        };
+        var schemas = new[] { Domain("value"), Domain("switchstate") }.ToDictionary(schema => schema.Name);
+        foreach (var part in selected) part.ApplyFieldSchemas(schemas);
+        var input = JsonSerializer.SerializeToElement(3);
+        TemplatePartAttributes.Apply(session.Draft.Parts, selected, "value", input);
+        TemplatePartAttributes.Apply(session.Draft.Parts, selected, "switchstate", input);
+        var edited = session.Apply().ReadConfig().SimpleTemplates;
+        Assert.All(edited.Take(2), definition =>
+        {
+            Assert.Equal(3, ((JsonElement)definition.DefaultFieldValues["value"]).GetInt32());
+            Assert.Equal("Closed", ((JsonElement)definition.DefaultFieldValues["switchstate"]).GetString());
+        });
+        Assert.False(edited[2].DefaultFieldValues.ContainsKey("switchstate"));
+        Assert.Contains("H", session.SharedChangesMessage());
+
+        TemplatePartAttributes.Apply(session.Draft.Parts, selected, "value", null);
+        edited = session.Apply().ReadConfig().SimpleTemplates;
+        Assert.All(edited.Take(2), definition => Assert.False(definition.DefaultFieldValues.ContainsKey("value")));
+        Assert.Equal(3, ((JsonElement)edited[2].DefaultFieldValues["value"]).GetInt32());
+    }
+
+    [Fact]
+    public void MultiPartDefaultsRejectIncompatibleSchemasBeforeChangingAnyPart()
+    {
+        var doc = Document();
+        doc.SetStringProperty("/SimpleTemplates/1", "GroupLayer", "ElectricDevice");
+        var session = new TemplateEditSession(doc, Group());
+        var selected = session.Draft.Parts.Take(2).ToArray();
+        selected[0].ApplyFieldSchemas(new Dictionary<string, TemplateFieldSchema> { ["value"] = new() { Name = "value", DataType = "Integer" } });
+        selected[1].ApplyFieldSchemas(new Dictionary<string, TemplateFieldSchema> { ["value"] = new() { Name = "value", DataType = "String" } });
+        Assert.Throws<ArgumentException>(() => TemplatePartAttributes.Apply(session.Draft.Parts, selected, "value", JsonSerializer.SerializeToElement(9)));
+        Assert.Equal(doc.GetUtf8(), session.Apply().GetUtf8());
+    }
+
+    [Fact]
+    public void InlineMultiPartRowsStageOnlyEditedDefaultsForTheSameSubtype()
+    {
+        var doc = Document();
+        doc.SetStringProperty("/SimpleTemplates/0", "SubtypeLayer", "Switch");
+        doc.SetStringProperty("/SimpleTemplates/1", "GroupLayer", "ElectricDevice");
+        doc.SetStringProperty("/SimpleTemplates/1", "SubtypeLayer", "Switch");
+        var session = new TemplateEditSession(doc, Group());
+        var selected = session.Draft.Parts.Take(2).ToArray();
+        var fields = new[] { new TemplateFieldSchema { Name = "value", DataType = "Integer" }, new TemplateFieldSchema { Name = "rating", DataType = "Integer" } }
+            .ToDictionary(field => field.Name);
+        foreach (var part in selected) part.ApplyFieldSchemas(fields);
+        var batch = new TemplatePartAttributeSelection(session.Draft.Parts, selected);
+        var row = Assert.Single(batch.AttributeRows);
+        Assert.True(row.ShowMixedValue);
+        batch.Commit();
+        Assert.Equal(doc.GetUtf8(), session.Apply().GetUtf8());
+        row.Value = "8";
+        batch.Commit(new("rating", null, AddOnly: true));
+        batch = new TemplatePartAttributeSelection(session.Draft.Parts, selected);
+        batch.AttributeRows.Single(item => item.Field == "rating").Value = "600";
+        batch.Commit();
+        var saved = session.Apply().ReadConfig().SimpleTemplates;
+        Assert.All(saved.Take(2), item =>
+        {
+            Assert.Equal(8, ((JsonElement)item.DefaultFieldValues["value"]).GetInt32());
+            Assert.Equal(600, ((JsonElement)item.DefaultFieldValues["rating"]).GetInt32());
+        });
+        Assert.False(saved[2].DefaultFieldValues.ContainsKey("rating"));
+    }
+
+    [Fact]
+    public void InlineMultiPartEditingBlocksDifferentSubtypesWithIdenticalFieldSchemas()
+    {
+        var first = new CapturedTemplatePart { Dataset = "ElectricDevice", SubtypeLayer = "Switch", DefaultsJson = "{\"value\":1}" };
+        var second = new CapturedTemplatePart { Dataset = "ElectricDevice", SubtypeLayer = "Transformer", DefaultsJson = "{\"value\":2}" };
+        var parts = new[] { first, second };
+        foreach (var part in parts)
+            part.ApplyFieldSchemas(new Dictionary<string, TemplateFieldSchema> { ["value"] = new() { Name = "value", DataType = "Integer" } });
+        var batch = new TemplatePartAttributeSelection(parts, parts);
+        Assert.Empty(batch.AttributeRows);
+        Assert.Empty(batch.AvailableFields);
+        Assert.Throws<ArgumentException>(() => TemplatePartAttributes.Apply(parts, parts, "value", JsonSerializer.SerializeToElement(3)));
+    }
+
     [Fact]
     public void SimpleFlagEditingSynchronizesTheRootAndReviewsSharedImpact()
     {

@@ -344,11 +344,20 @@ internal sealed partial class SqliteWorkingLibrary
 		}
 		return new(snapshots.Count, templates, links, imported, File.Exists(info.SourcePath) && WorkingSnapshot.HashBytes(File.ReadAllBytes(info.SourcePath)) == info.ImportHash);
 	}
-	public void ExportPreview(string path)
+	public void ValidatePreviewDestination(string path)
 	{
-		path = Path.GetFullPath(path); var info = Info();
-		if (string.Equals(path, info.SourcePath, StringComparison.OrdinalIgnoreCase) || string.Equals(path, DatabasePath, StringComparison.OrdinalIgnoreCase) || Path.GetExtension(path).ToLowerInvariant() != ".json") throw new IOException("Preview export requires a separate new JSON file. Use Library History and Publishing to publish production.");
-		Verify(); byte[] bytes = ReadDocument().GetUtf8(); AtomicFileService.WriteAllBytes(path, bytes, overwrite: false);
+		path = Path.GetFullPath(path);
+		bool IsDestination(string other) => !string.IsNullOrWhiteSpace(other) &&
+			string.Equals(path, Path.GetFullPath(other), StringComparison.OrdinalIgnoreCase);
+		using var connection = Open();
+		if (IsDestination(Meta(connection, "source_path")) || IsDestination(_productionPath) || IsDestination(DatabasePath) ||
+			!string.Equals(Path.GetExtension(path), ".json", StringComparison.OrdinalIgnoreCase))
+			throw new IOException("Choose a separate JSON file for the working preview. Use Library History and Publishing to publish production.");
+	}
+	public void ExportPreview(string path, bool overwrite = false)
+	{
+		ValidatePreviewDestination(path);
+		Verify(); byte[] bytes = ReadDocument().GetUtf8(); AtomicFileService.WriteAllBytes(path, bytes, overwrite);
 	}
 	private const string Schema = """
         CREATE TABLE metadata(key TEXT PRIMARY KEY, value TEXT NOT NULL);

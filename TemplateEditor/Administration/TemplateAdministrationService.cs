@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using ArcGIS.Desktop.Framework;
+using ProMessageBox = ArcGIS.Desktop.Framework.Dialogs.MessageBox;
 
 namespace TemplateEditor.Administration;
 
@@ -313,8 +314,21 @@ internal static class TemplateAdministrationService
 			string path = ConfiguredPath();
 			var dialog = new Microsoft.Win32.SaveFileDialog { Title = "Export working JSON preview", Filter = "JSON config (*.json)|*.json", DefaultExt = ".json", FileName = Path.GetFileNameWithoutExtension(path) + ".working-preview.json", OverwritePrompt = false };
 			if (dialog.ShowDialog(FrameworkApplication.Current.MainWindow) != true) return;
-			await Task.Run(() => TemplateWorkingLibrary.Open(path).ExportPreview(dialog.FileName));
-			DialogService.ShowToast("Working preview exported to:\n" + dialog.FileName + "\nProduction JSON is unchanged.", "Template Administration", FeedbackSeverity.Success);
+			string destination = dialog.FileName;
+			CheckLibrary(path);
+			var library = await Task.Run(() =>
+			{
+				var workingLibrary = TemplateWorkingLibrary.Open(path);
+				workingLibrary.ValidatePreviewDestination(destination);
+				return workingLibrary;
+			});
+			bool overwrite = File.Exists(destination);
+			if (overwrite && ProMessageBox.Show(FrameworkApplication.Current.MainWindow,
+				$"Replace the existing JSON file?\n\n{destination}", "Overwrite working preview",
+				MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+			CheckLibrary(path);
+			await Task.Run(() => library.ExportPreview(destination, overwrite));
+			DialogService.ShowToast("Working preview exported to:\n" + destination, "Template Administration", FeedbackSeverity.Success);
 		}
 		catch (Exception exception) { LogService.LogException("Working preview export failed.", exception); DialogService.Show(exception.Message, "Export Working Preview"); }
 		finally { _isOpen = false; }
