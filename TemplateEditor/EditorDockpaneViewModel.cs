@@ -471,9 +471,7 @@ internal class EditorDockpaneViewModel : DockPane
 		if (GeometryTypeHelper.IsPolygon(templateGeometryType))
 		{
 			DisplayTemplate selected = AddinConfiguration.SelectedTemplate;
-			SimpleTemplateReference reference = selected?.IsGroupChild == true
-				? TemplateCache.GetGroupTemplate(selected.ParentTemplateName)?.SimpleTemplates?.FirstOrDefault(part => part.FeatureId == selected.FeatureId)
-				: null;
+			var reference = TemplateCache.GetGroupChildReference(selected);
 			SimpleTemplate definition = selected?.IsGroupChild == true ? TemplateCache.GetSimpleTemplate(reference) : TemplateCache.GetSimpleTemplate(selected?.Name);
 			return definition?.Geometry == null ? "TemplateEditor_SketchPolygonTool" : "TemplateEditor_SketchPointTool";
 		}
@@ -492,12 +490,10 @@ internal class EditorDockpaneViewModel : DockPane
 		{
 			SearchText = string.Empty;
 		});
-		ActivateSelectedTemplateCommand = new RelayCommand(delegate
+		ActivateSelectedTemplateCommand = new RelayCommand(parameter =>
 		{
-			if (SelectedTemplate != null)
-			{
-				SelectTemplate(SelectedTemplate);
-			}
+			if ((parameter as DisplayTemplate ?? SelectedTemplate) is { } template)
+				SelectTemplate(template);
 		});
 		ActivateChildTemplateCommand = new RelayCommand(ActivateChildTemplate);
 		ToggleGroupExpansionCommand = new RelayCommand(ToggleGroupExpansion);
@@ -1219,8 +1215,16 @@ internal class EditorDockpaneViewModel : DockPane
 		{
 			return string.Empty;
 		}
+		string name = template.DisplayName;
+		if (template.PlacePartOnly)
+			name += " (without contents)";
+		else if (TemplateCache.GetContainedPlacement(template) is { } placement)
+		{
+			int count = placement.Parts.Count - 1;
+			name += $" (with {count} contained {(count == 1 ? "part" : "parts")})";
+		}
 		string mirrorModeLabel = GetMirrorModeLabel(AddinConfiguration.PlacementMirrorMode);
-		return string.IsNullOrWhiteSpace(mirrorModeLabel) ? template.DisplayName : (template.DisplayName + " (" + mirrorModeLabel + ")");
+		return string.IsNullOrWhiteSpace(mirrorModeLabel) ? name : name + " (" + mirrorModeLabel + ")";
 	}
 
 	private static string GetMirrorModeLabel(PlacementMirrorMode mirrorMode)

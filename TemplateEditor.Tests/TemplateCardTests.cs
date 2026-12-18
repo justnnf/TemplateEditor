@@ -96,6 +96,56 @@ public class TemplateCardTests
     }
 
     [Fact]
+    public void ContainedPlacementFollowsTheBranchAndKeepsOnlyInternalAssociations()
+    {
+        var cubicle = new SimpleTemplateReference { FeatureId = 1, Name = "Cubicle",
+            Polygon = new() { new() { -3, -2 }, new() { 7, -2 }, new() { 7, 4 }, new() { -3, 4 }, new() { -3, -2 } } };
+        var firstSwitch = new SimpleTemplateReference { FeatureId = 2, Name = "Switch", Location = new() { 4, 7 } };
+        var secondSwitch = new SimpleTemplateReference { FeatureId = 5, Name = "Switch", Location = new() { 8, 7 } };
+        var internalLink = Link(3, 4, "JunctionJunctionConnectivity");
+        internalLink.ToTerminal = 2;
+        var group = new GroupTemplate
+        {
+            SimpleTemplates = new()
+            {
+                cubicle, firstSwitch, new() { FeatureId = 3, Name = "Unit" }, new() { FeatureId = 4, Name = "Nested unit" },
+                secondSwitch, new() { FeatureId = 6, Name = "Unit" }, new() { FeatureId = 7, Name = "Connector" }
+            },
+            Associations = new()
+            {
+                Link(1, 2), Link(1, 5), Link(2, 3), Link(3, 4), Link(5, 6),
+                internalLink, Link(2, 7, "JunctionJunctionConnectivity")
+            }
+        };
+
+        var branch = Assert.IsType<ContainedTemplatePlacement>(ContainedTemplatePlacement.Create(group, firstSwitch));
+        Assert.Same(firstSwitch, branch.Root);
+        Assert.Equal((4d, 7d), branch.Origin);
+        Assert.Equal(new[] { 2, 3, 4 }, branch.Parts.Select(part => part.FeatureId));
+        Assert.Same(group.SimpleTemplates[2], branch.Parts[1]);
+        Assert.Equal(new[] { (2, 3), (3, 4), (3, 4) }, branch.Associations.Select(link => (link.FromFeatureId, link.ToFeatureId)));
+        Assert.Same(internalLink, branch.Associations[2]);
+        Assert.Equal(new[] { 5, 6 }, ContainedTemplatePlacement.Create(group, secondSwitch)!.Parts.Select(part => part.FeatureId));
+
+        var cubicleBranch = ContainedTemplatePlacement.Create(group, cubicle)!;
+        Assert.Equal((2d, 1d), cubicleBranch.Origin);
+        Assert.Equal(Enumerable.Range(1, 6), cubicleBranch.Parts.Select(part => part.FeatureId));
+        Assert.Null(ContainedTemplatePlacement.Create(group, group.SimpleTemplates[3]));
+        Assert.Equal(new[] { 4d, 7d }, firstSwitch.Location);
+    }
+
+    [Fact]
+    public void PlaceWithoutContentsKeepsTheSameLibraryCard()
+    {
+        var card = new DisplayTemplate { Name = "Switch", ParentTemplateName = "Cubicle", FeatureId = 5, IsGroupChild = true };
+        var partOnly = card.WithoutContents();
+        Assert.Equal(card.UniqueKey, partOnly.UniqueKey);
+        Assert.True(partOnly.PlacePartOnly);
+        Assert.False(card.PlacePartOnly);
+        Assert.Null(TemplateCache.GetContainedPlacement(partOnly));
+    }
+
+    [Fact]
     public void AmbiguousAndCyclicContainmentStillShowsEveryPartOnce()
     {
         var group = new DisplayTemplate { Name = "Example", ChildTemplates = Enumerable.Range(1, 6)

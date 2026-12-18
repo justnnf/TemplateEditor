@@ -71,6 +71,15 @@ public class DisplayTemplate
 	public bool IsRetired => LibraryStatus == "Retired";
 	public bool CanPlace => !IsRetired && !IsTypeHeader;
 
+	internal bool PlacePartOnly { get; private set; }
+
+	internal DisplayTemplate WithoutContents()
+	{
+		var selection = (DisplayTemplate)MemberwiseClone();
+		selection.PlacePartOnly = true;
+		return selection;
+	}
+
 	public string FullDetails => string.Join(Environment.NewLine, new[] { DisplayName, TemplateType, Description, PlacementCaption, PublicationStatusDetail, LibraryStatusDetail }.Where(text => !string.IsNullOrWhiteSpace(text)));
 
 	public bool IsChildOf(DisplayTemplate parent) => IsGroupChild && parent != null &&

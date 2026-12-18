@@ -49,7 +49,7 @@ public partial class TemplateBrowseTreeView : UserControl
 			current = VisualTreeHelper.GetParent(current);
 		}
 		if (current is TreeViewItem { DataContext: TemplateBrowseNode clicked } && ReferenceEquals(clicked, selected))
-			viewModel.ActivateSelectedTemplateCommand.Execute(null);
+			viewModel.ActivateSelectedTemplateCommand.Execute(clicked.Template);
 	}
 
 	private void OnPreviewKeyDown(object sender, KeyEventArgs e)
@@ -64,7 +64,7 @@ public partial class TemplateBrowseTreeView : UserControl
 		if (node.Template == null)
 			node.IsExpanded = !node.IsExpanded;
 		else if (DataContext is EditorDockpaneViewModel viewModel)
-			viewModel.ActivateSelectedTemplateCommand.Execute(null);
+			viewModel.ActivateSelectedTemplateCommand.Execute(node.Template);
 		e.Handled = true;
 	}
 }

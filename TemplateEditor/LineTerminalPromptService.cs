@@ -95,7 +95,7 @@ internal static class LineTerminalPromptService
 		SimpleTemplate template;
 		if (selected.IsGroupChild)
 		{
-			template = config.SimpleTemplates?.FirstOrDefault(t => string.Equals(t.Name, selected.Name, StringComparison.OrdinalIgnoreCase));
+			template = TemplateCache.GetSimpleTemplate(TemplateCache.GetGroupChildReference(selected));
 		}
 		else
 		{

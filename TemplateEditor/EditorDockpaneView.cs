@@ -703,6 +703,19 @@ public class EditorDockpaneView : UserControl
 		};
 		_placeAtOffsetMenuItem.Click += OnPlaceAtOffsetMenuItemClick;
 		_itemContextMenu = new ContextMenu();
+		var placeWithoutContents = new MenuItem
+		{
+			Header = "Place _Without Contents",
+			Icon = CreateMenuIcon("EditingOrganizeTemplates16"),
+			ToolTip = "Place the selected part by itself."
+		};
+		placeWithoutContents.Click += (_, _) =>
+		{
+			if (DataContext is EditorDockpaneViewModel viewModel && TemplateCache.GetContainedPlacement(_contextMenuTarget) != null)
+				viewModel.ActivateSelectedTemplateCommand.Execute(_contextMenuTarget.WithoutContents());
+		};
+		_itemContextMenu.Opened += (_, _) =>
+			placeWithoutContents.Visibility = TemplateCache.GetContainedPlacement(_contextMenuTarget) == null ? Visibility.Collapsed : Visibility.Visible;
 #if TEMPLATE_ADMINISTRATION
 		var editTemplate = new MenuItem { Header = "_Edit Template…", Icon = CreateMenuIcon("EditingAttributesWindowShow16") };
 		editTemplate.Click += (_, _) =>
@@ -743,6 +756,7 @@ public class EditorDockpaneView : UserControl
 		_itemContextMenu.Items.Add(retireTemplate);
 		_itemContextMenu.Items.Add(new Separator());
 #endif
+		_itemContextMenu.Items.Add(placeWithoutContents);
 		_itemContextMenu.Items.Add(_continuousPlacementMenuItem);
 		_itemContextMenu.Items.Add(_stopContinuousPlacementMenuItem);
 		_itemContextMenu.Items.Add(_mirrorPlacementMenuItem);

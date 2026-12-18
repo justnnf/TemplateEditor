@@ -1,5 +1,9 @@
 # Release notes
 
+## 3.5.26
+
+- **Place a part with its contents.** Selecting a container part in the template library now places it with all its contained units by default, including nested units. The selected part anchors the placement, and configured associations between the included parts are carried through. Choose **Place Without Contents** from the part's context menu to place it by itself.
+
 ## 3.5.25
 
 - **Asset Group and Asset Type across template parts.** Select parts that share a dataset and starting subtype, then edit both fields in **Default Attributes**. Changing Asset Group refreshes the Asset Type choices from the active map and flags defaults that need attention. Save review identifies shared definitions, and edits stay in the working library until you publish.

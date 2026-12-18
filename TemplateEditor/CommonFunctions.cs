@@ -151,12 +151,14 @@ internal static class CommonFunctions
 		}
 		if (template?.IsGroupChild ?? false)
 		{
-			SimpleTemplateReference childTemplateRef = GetGroupChildReference(template);
+			SimpleTemplateReference childTemplateRef = TemplateCache.GetGroupChildReference(template);
 			SimpleTemplate childTemplate = TemplateCache.GetSimpleTemplate(childTemplateRef);
 			if (childTemplateRef == null || childTemplate == null)
 			{
 				throw new InvalidOperationException("Template part '" + templateName + "' was not found.");
 			}
+			if (TemplateCache.GetContainedPlacement(template) != null && HasConfiguredPlacementGeometry(childTemplateRef))
+				return GeometryTypeHelper.PointGeometryType;
 			GeometryType configuredChildSketchType = GetConfiguredSketchGeometryType(childTemplateRef);
 			if (childTemplateRef.SketchType != null)
 			{
@@ -200,16 +202,6 @@ internal static class CommonFunctions
 			"POLYGON" => GeometryTypeHelper.PolygonGeometryType,
 			_ => GeometryTypeHelper.PointGeometryType
 		};
-	}
-
-	private static SimpleTemplateReference GetGroupChildReference(DisplayTemplate childTemplate)
-	{
-		if (childTemplate == null || !childTemplate.IsGroupChild)
-		{
-			return null;
-		}
-		return TemplateCache.GetGroupTemplate(childTemplate.ParentTemplateName)?.SimpleTemplates?.FirstOrDefault(reference =>
-			reference != null && reference.FeatureId == childTemplate.FeatureId && string.Equals(reference.Name, childTemplate.Name, StringComparison.OrdinalIgnoreCase));
 	}
 
 	private static bool HasConfiguredPlacementGeometry(GroupTemplate groupTemplate)
@@ -290,11 +282,13 @@ internal static class CommonFunctions
 				DialogService.Show(defaultVersionMessage, "Placement Blocked");
 				return false;
 			}
-			if (selectedTemplate?.IsGroupChild ?? false)
+			var containedPlacement = TemplateCache.GetContainedPlacement(selectedTemplate);
+			if (selectedTemplate.IsGroupChild && containedPlacement == null)
 			{
 				return await CreateGroupChildFeature(selectedTemplate, sketchGeometry, rotationDegrees, splitPointOverride, lineTerminals);
 			}
-			bool isSimpleTemplate = templates.SimpleTemplates.Any((SimpleTemplate n) => string.Equals(n.Name, templateName, StringComparison.OrdinalIgnoreCase));
+			bool isSimpleTemplate = containedPlacement == null &&
+				templates.SimpleTemplates.Any((SimpleTemplate n) => string.Equals(n.Name, templateName, StringComparison.OrdinalIgnoreCase));
 			if (isSimpleTemplate)
 			{
 				SimpleTemplate simpleTemplate = templates.SimpleTemplates.FirstOrDefault((SimpleTemplate n) => string.Equals(n.Name, templateName, StringComparison.OrdinalIgnoreCase));
@@ -303,7 +297,8 @@ internal static class CommonFunctions
 					return false;
 				}
 			}
-			PlacementBuildResult placement = await BuildPlacementOperationAsync(templateName, sketchGeometry, isSimpleTemplate, PlacementOptions.Full, rotationDegrees, splitPointOverride, lineTerminals);
+			PlacementBuildResult placement = await BuildPlacementOperationAsync(containedPlacement == null ? templateName : selectedTemplate.ParentTemplateName,
+				sketchGeometry, isSimpleTemplate, PlacementOptions.Full, rotationDegrees, splitPointOverride, lineTerminals, containedPlacement: containedPlacement);
 			EditorDockpaneViewModel.SetPlacementStatus("Creating " + selectedTemplate.DisplayName + ": adding features, rows, and configured attributes...");
 			string errorMessage = await ExecutePlacementOperationAsync(placement.Operation, placement.UpdateSelection);
 			if (errorMessage == null)
@@ -323,7 +318,7 @@ internal static class CommonFunctions
 				return true;
 			}
 			EditorDockpaneViewModel.SetPlacementStatus("Placement failed. Choose a fallback option or cancel.");
-			return await TryPlaceWithFallbacksAsync(templateName, sketchGeometry, isSimpleTemplate, errorMessage, rotationDegrees, lineTerminals);
+			return await TryPlaceWithFallbacksAsync(selectedTemplate, sketchGeometry, isSimpleTemplate, errorMessage, rotationDegrees, lineTerminals, containedPlacement);
 		}
 		catch (OperationCanceledException)
 		{
@@ -385,9 +380,15 @@ internal static class CommonFunctions
 
 	private static IEnumerable<SimpleTemplate> GetPlacementTargetTemplates(DisplayTemplate selectedTemplate)
 	{
+		if (TemplateCache.GetContainedPlacement(selectedTemplate) is { } containedPlacement)
+		{
+			foreach (var part in containedPlacement.Parts)
+				yield return TemplateCache.GetSimpleTemplate(part);
+			yield break;
+		}
 		if (selectedTemplate?.IsGroupChild ?? false)
 		{
-			yield return TemplateCache.GetSimpleTemplate(GetGroupChildReference(selectedTemplate));
+			yield return TemplateCache.GetSimpleTemplate(TemplateCache.GetGroupChildReference(selectedTemplate));
 			yield break;
 		}
 		SimpleTemplate simpleTemplate = TemplateCache.GetSimpleTemplate(selectedTemplate?.Name);
@@ -521,7 +522,7 @@ internal static class CommonFunctions
 	private static async Task<bool> CreateGroupChildFeature(DisplayTemplate childTemplate, Geometry sketchGeometry, double rotationDegrees, MapPoint splitPointOverride = null, LineTerminalSelection lineTerminals = null)
 	{
 		GetLoadedTemplateConfigOrThrow();
-		SimpleTemplateReference childTemplateRef = GetGroupChildReference(childTemplate);
+		SimpleTemplateReference childTemplateRef = TemplateCache.GetGroupChildReference(childTemplate);
 		SimpleTemplate template = TemplateCache.GetSimpleTemplate(childTemplateRef);
 		if (childTemplateRef == null || template == null)
 		{
@@ -571,14 +572,16 @@ internal static class CommonFunctions
 		return true;
 	}
 
-	private static async Task<bool> TryPlaceWithFallbacksAsync(string templateName, Geometry sketchGeometry, bool isSimpleTemplate, string originalErrorMessage, double rotationDegrees, LineTerminalSelection lineTerminals = null)
+	private static async Task<bool> TryPlaceWithFallbacksAsync(DisplayTemplate selectedTemplate, Geometry sketchGeometry, bool isSimpleTemplate, string originalErrorMessage, double rotationDegrees, LineTerminalSelection lineTerminals, ContainedTemplatePlacement containedPlacement)
 	{
+		string templateName = selectedTemplate.Name;
+		string groupName = containedPlacement == null ? templateName : selectedTemplate.ParentTemplateName;
 		// Fallbacks let the user keep the core feature placement when optional
 		// configured associations or defaults are what caused ArcGIS to reject it.
 		if (DialogService.Show(CleanErrorMessage(originalErrorMessage), "Placement Failed", new DialogButtonChoice("Retry without associations", MessageBoxResult.Yes, isPrimary: true), new DialogButtonChoice("Cancel", MessageBoxResult.No, isPrimary: false, isCancel: true)) == MessageBoxResult.Yes)
 		{
 			EditorDockpaneViewModel.SetPlacementStatus("Retrying " + templateName + ": placing without configured associations...");
-			PlacementBuildResult placementWithoutAssociations = await BuildPlacementOperationAsync(templateName, sketchGeometry, isSimpleTemplate, PlacementOptions.WithoutAssociations, rotationDegrees, lineTerminals: lineTerminals);
+			PlacementBuildResult placementWithoutAssociations = await BuildPlacementOperationAsync(groupName, sketchGeometry, isSimpleTemplate, PlacementOptions.WithoutAssociations, rotationDegrees, lineTerminals: lineTerminals, containedPlacement: containedPlacement);
 			string associationFallbackError = await ExecutePlacementOperationAsync(placementWithoutAssociations.Operation);
 			if (associationFallbackError == null)
 			{
@@ -592,7 +595,7 @@ internal static class CommonFunctions
 		if (DialogService.Show("Retry with subtype and required attributes only.\n\n" + CleanErrorMessage(originalErrorMessage), "Placement Still Failed", new DialogButtonChoice("Retry with required fields", MessageBoxResult.Yes, isPrimary: true), new DialogButtonChoice("Cancel", MessageBoxResult.No, isPrimary: false, isCancel: true)) == MessageBoxResult.Yes)
 		{
 			EditorDockpaneViewModel.SetPlacementStatus("Retrying " + templateName + ": placing with only subtype and required attributes...");
-			PlacementBuildResult minimalPlacement = await BuildPlacementOperationAsync(templateName, sketchGeometry, isSimpleTemplate, PlacementOptions.MinimalAttributes, rotationDegrees, lineTerminals: lineTerminals);
+			PlacementBuildResult minimalPlacement = await BuildPlacementOperationAsync(groupName, sketchGeometry, isSimpleTemplate, PlacementOptions.MinimalAttributes, rotationDegrees, lineTerminals: lineTerminals, containedPlacement: containedPlacement);
 			string minimalError = await ExecutePlacementOperationAsync(minimalPlacement.Operation);
 			if (minimalError == null)
 			{
@@ -717,7 +720,7 @@ internal static class CommonFunctions
 		}
 	}
 
-	private static async Task<PlacementBuildResult> BuildPlacementOperationAsync(string templateName, Geometry sketchGeometry, bool isSimpleTemplate, PlacementOptions options, double rotationDegrees, MapPoint splitPointOverride = null, LineTerminalSelection lineTerminals = null, Func<GeometryType, Geometry> testSketch = null)
+	private static async Task<PlacementBuildResult> BuildPlacementOperationAsync(string templateName, Geometry sketchGeometry, bool isSimpleTemplate, PlacementOptions options, double rotationDegrees, MapPoint splitPointOverride = null, LineTerminalSelection lineTerminals = null, Func<GeometryType, Geometry> testSketch = null, ContainedTemplatePlacement containedPlacement = null)
 	{
 		// Build first, execute later. The returned feature info tokens are resolved
 		// after execution and then used to create utility-network associations.
@@ -736,7 +739,7 @@ internal static class CommonFunctions
 		Action updateSelection = null;
 		if (!isSimpleTemplate)
 		{
-			await BuildGroupPlacementOperationAsync(templateName, sketchGeometry, operation, createdFeatures, featureInfos, configuredAssociations, options, rotationDegrees, splitPointOverride, lineTerminals, testSketch);
+			await BuildGroupPlacementOperationAsync(templateName, sketchGeometry, operation, createdFeatures, featureInfos, configuredAssociations, options, rotationDegrees, splitPointOverride, lineTerminals, testSketch, containedPlacement);
 		}
 		else
 		{
@@ -774,7 +777,7 @@ internal static class CommonFunctions
 		};
 	}
 
-	private static async Task BuildGroupPlacementOperationAsync(string templateName, Geometry sketchGeometry, EditOperation operation, List<PlacedFeatureContext> createdFeatures, List<FeatureInfo> featureTokens, List<AssociationObject> configuredAssociations, PlacementOptions options, double rotationDegrees, MapPoint splitPointOverride, LineTerminalSelection lineTerminals, Func<GeometryType, Geometry> testSketch)
+	private static async Task BuildGroupPlacementOperationAsync(string templateName, Geometry sketchGeometry, EditOperation operation, List<PlacedFeatureContext> createdFeatures, List<FeatureInfo> featureTokens, List<AssociationObject> configuredAssociations, PlacementOptions options, double rotationDegrees, MapPoint splitPointOverride, LineTerminalSelection lineTerminals, Func<GeometryType, Geometry> testSketch, ContainedTemplatePlacement containedPlacement)
 	{
 		TemplateConfig templates = GetLoadedTemplateConfigOrThrow();
 		GroupTemplate groupTemplate = templates.GroupTemplates.FirstOrDefault((GroupTemplate n) => string.Equals(n.Name, templateName, StringComparison.OrdinalIgnoreCase));
@@ -782,7 +785,9 @@ internal static class CommonFunctions
 		{
 			throw new InvalidOperationException("Group template '" + templateName + "' was not found.");
 		}
-		foreach (SimpleTemplateReference simpleTemplateRef in groupTemplate.SimpleTemplates)
+		MapPoint branchAnchor = containedPlacement == null ? null : sketchGeometry as MapPoint ?? (sketchGeometry as Multipart)?.Points.FirstOrDefault();
+		int anchorPartId = containedPlacement?.Root.FeatureId ?? 1;
+		foreach (SimpleTemplateReference simpleTemplateRef in containedPlacement?.Parts ?? groupTemplate.SimpleTemplates)
 		{
 			// FeatureId is the bridge between each generated row/feature and the
 			// association definitions in the group template JSON.
@@ -795,12 +800,19 @@ internal static class CommonFunctions
 			RowToken token;
 			try
 			{
-				featureGeometry = testSketch != null && !HasConfiguredPlacementGeometry(simpleTemplateRef)
-					? testSketch(await GetSimpleTemplateGeometryTypeAsync(template))
-					: CreateGeometryForTemplate(simpleTemplateRef, sketchGeometry, rotationDegrees);
-				token = await CreateFeatureOrRowFromSimpleTemplate(template, featureGeometry, operation, options.IncludeDefaultAttributes, rotationDegrees, groupTemplate.Name, simpleTemplateRef.FeatureId, simpleTemplateRef.FeatureId == 1 && ReferenceEquals(featureGeometry, sketchGeometry) ? lineTerminals : null);
+				bool hasConfiguredGeometry = HasConfiguredPlacementGeometry(simpleTemplateRef);
+				if (containedPlacement != null && hasConfiguredGeometry)
+					featureGeometry = CreateGeometryForTemplate(simpleTemplateRef, branchAnchor, rotationDegrees, containedPlacement.Origin);
+				else if (containedPlacement != null && branchAnchor != null && sketchGeometry is not MapPoint &&
+					simpleTemplateRef.FeatureId != anchorPartId && GeometryTypeHelper.IsPoint(await GetSimpleTemplateGeometryTypeAsync(template)))
+					featureGeometry = branchAnchor;
+				else if (testSketch != null && !hasConfiguredGeometry)
+					featureGeometry = testSketch(await GetSimpleTemplateGeometryTypeAsync(template));
+				else
+					featureGeometry = CreateGeometryForTemplate(simpleTemplateRef, sketchGeometry, rotationDegrees);
+				token = await CreateFeatureOrRowFromSimpleTemplate(template, featureGeometry, operation, options.IncludeDefaultAttributes, rotationDegrees, groupTemplate.Name, simpleTemplateRef.FeatureId, simpleTemplateRef.FeatureId == anchorPartId && ReferenceEquals(featureGeometry, sketchGeometry) ? lineTerminals : null);
 			}
-			catch (Exception exception) when (testSketch != null)
+			catch (Exception exception) when (testSketch != null || containedPlacement != null)
 			{
 				throw new InvalidOperationException($"Part {simpleTemplateRef.FeatureId} ({template.Name}): {exception.Message}", exception);
 			}
@@ -816,7 +828,7 @@ internal static class CommonFunctions
 		}
 		if (options.IncludeConfiguredAssociations)
 		{
-			configuredAssociations.AddRange(groupTemplate.Associations ?? new List<AssociationObject>());
+			configuredAssociations.AddRange(containedPlacement?.Associations ?? groupTemplate.Associations ?? new List<AssociationObject>());
 		}
 	}
 
@@ -1581,23 +1593,23 @@ internal static class CommonFunctions
 		return assetType == 791 || assetType == 793 || assetType == 795 || assetType == 796;
 	}
 
-	private static Geometry CreateGeometryForTemplate(SimpleTemplateReference template, Geometry sketchGeometry, double rotationDegrees = 0.0)
+	private static Geometry CreateGeometryForTemplate(SimpleTemplateReference template, Geometry sketchGeometry, double rotationDegrees = 0.0, (double X, double Y) origin = default)
 	{
 		if (template.Location != null)
 		{
 			MapPoint anchorPoint = (MapPoint)sketchGeometry;
-			return (Geometry)CreateMapPoint(anchorPoint, template.Location, rotationDegrees);
+			return (Geometry)CreateMapPoint(anchorPoint, template.Location, rotationDegrees, origin);
 		}
 		if (template.Line != null)
 		{
 			MapPoint anchorPoint2 = (MapPoint)sketchGeometry;
-			List<MapPoint> list = template.Line.Select((List<double> n) => CreateMapPoint(anchorPoint2, n, rotationDegrees)).ToList();
+			List<MapPoint> list = template.Line.Select((List<double> n) => CreateMapPoint(anchorPoint2, n, rotationDegrees, origin)).ToList();
 			return (Geometry)PolylineBuilderEx.CreatePolyline((IEnumerable<MapPoint>)list, ((Geometry)anchorPoint2).SpatialReference);
 		}
 		if (template.Polygon != null)
 		{
 			MapPoint anchorPoint3 = (MapPoint)sketchGeometry;
-			List<MapPoint> list2 = template.Polygon.Select((List<double> n) => CreateMapPoint(anchorPoint3, n, rotationDegrees)).ToList();
+			List<MapPoint> list2 = template.Polygon.Select((List<double> n) => CreateMapPoint(anchorPoint3, n, rotationDegrees, origin)).ToList();
 			return (Geometry)PolygonBuilderEx.CreatePolygon((IEnumerable<MapPoint>)list2, ((Geometry)anchorPoint3).SpatialReference);
 		}
 		return sketchGeometry;
@@ -1629,9 +1641,26 @@ internal static class CommonFunctions
 			_cachedPreviewPolygonSymbol = SymbolExtensionMethods.MakeSymbolReference((CIMSymbol)(object)SymbolFactory.Instance.ConstructPolygonSymbol(CreatePreviewColor(AddinConfiguration.Settings?.PreviewFillColorHex, "#DE7BCF", 18), (SimpleFillStyle)0, SymbolFactory.Instance.ConstructStroke(previewOutline, 2.0, (SimpleLineStyle)1)));
 		}
 		List<PreviewOverlayGraphic> list = new List<PreviewOverlayGraphic>();
+		if (TemplateCache.GetContainedPlacement(selectedTemplate) is { } containedPlacement)
+		{
+			foreach (var part in primaryPartOnly ? new[] { containedPlacement.Root } : containedPlacement.Parts)
+			{
+				var definition = TemplateCache.GetSimpleTemplate(part);
+				if (!IsFeatureLayerTemplate(definition)) continue;
+				Geometry geometry = null;
+				if (HasConfiguredPlacementGeometry(part))
+					geometry = CreateGeometryForTemplate(part, anchorPoint, rotationDegrees, containedPlacement.Origin);
+				else if (HasConfiguredSimpleGeometry(definition) || IsSimplePointTemplate(definition))
+					geometry = anchorPoint;
+				if (geometry is MapPoint point && HasConfiguredSimpleGeometry(definition))
+					geometry = CreateGeometryForSimpleTemplate(definition, point, rotationDegrees);
+				AddPreviewGraphic(list, geometry, _cachedPreviewPointSymbol, _cachedPreviewLineSymbol, _cachedPreviewPolygonSymbol);
+			}
+			return list;
+		}
 		if (selectedTemplate.IsGroupChild)
 		{
-			SimpleTemplateReference groupChildReference = GetGroupChildReference(selectedTemplate);
+			SimpleTemplateReference groupChildReference = TemplateCache.GetGroupChildReference(selectedTemplate);
 			SimpleTemplate simpleTemplate = TemplateCache.GetSimpleTemplate(groupChildReference);
 			if (groupChildReference == null || simpleTemplate == null || !IsFeatureLayerTemplate(simpleTemplate))
 			{
@@ -1798,14 +1827,14 @@ internal static class CommonFunctions
 		return flag;
 	}
 
-	private static MapPoint CreateMapPoint(MapPoint anchorPoint, List<double> templatePoint, double rotationDegrees = 0.0)
+	private static MapPoint CreateMapPoint(MapPoint anchorPoint, List<double> templatePoint, double rotationDegrees = 0.0, (double X, double Y) origin = default)
 	{
 		if (anchorPoint == null || templatePoint == null || templatePoint.Count < 2)
 		{
 			throw new InvalidOperationException("Template geometry points must include X and Y offsets.");
 		}
-		double xOffset = templatePoint[0];
-		double yOffset = templatePoint[1];
+		double xOffset = templatePoint[0] - origin.X;
+		double yOffset = templatePoint[1] - origin.Y;
 		ApplyMirrorMode(ref xOffset, ref yOffset);
 		if (Math.Abs(rotationDegrees) > 0.0001)
 		{
@@ -1906,9 +1935,9 @@ internal static class CommonFunctions
 
 	private static async Task<RowToken> CreateFeature(FeatureLayer layer, Geometry geometry, SimpleTemplate template, EditOperation operation, bool includeDefaultAttributes, double rotationDegrees = 0.0, string placementPartKey = null, LineTerminalSelection lineTerminals = null)
 	{
-		if (template.Geometry != null)
+		if (template.Geometry != null && geometry is not Polygon)
 		{
-			MapPoint anchorPoint = (MapPoint)geometry;
+			var anchorPoint = (MapPoint)geometry;
 			List<MapPoint> points = template.Geometry.Select((List<double> n) => CreateMapPoint(anchorPoint, n, rotationDegrees)).ToList();
 			geometry = (Geometry)PolygonBuilderEx.CreatePolygon((IEnumerable<MapPoint>)points, ((Geometry)anchorPoint).SpatialReference);
 		}

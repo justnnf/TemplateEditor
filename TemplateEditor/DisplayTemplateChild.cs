@@ -29,31 +29,37 @@ public class DisplayTemplateChild
 
 	internal static void SetContainment(IReadOnlyList<DisplayTemplateChild> parts, IEnumerable<AssociationObject> associations)
 	{
-		if (associations == null) return;
-		var uniqueIds = parts.GroupBy(part => part.FeatureId).Where(group => group.Count() == 1)
-			.Select(group => group.Key).ToHashSet();
-		var parents = associations.Where(link => link != null &&
+		var parents = ContainmentParents(parts.Select(part => part.FeatureId), associations);
+		foreach (var part in parts)
+			part.ContainerFeatureId = parents.TryGetValue(part.FeatureId, out int parent) ? parent : null;
+	}
+
+	internal static Dictionary<int, int> ContainmentParents(IEnumerable<int> partIds, IEnumerable<AssociationObject> associations)
+	{
+		var uniqueIds = partIds.GroupBy(id => id).Where(group => group.Count() == 1).Select(group => group.Key).ToHashSet();
+		var parents = (associations ?? Enumerable.Empty<AssociationObject>()).Where(link => link != null &&
 			string.Equals(link.Type?.Trim(), "Containment", StringComparison.OrdinalIgnoreCase) &&
 			link.FromFeatureId != link.ToFeatureId && uniqueIds.Contains(link.FromFeatureId) && uniqueIds.Contains(link.ToFeatureId))
 			.Select(link => (Child: link.ToFeatureId, Parent: link.FromFeatureId)).Distinct()
 			.GroupBy(link => link.Child).Where(group => group.Count() == 1)
 			.ToDictionary(group => group.Key, group => group.Single().Parent);
 
-		foreach (var part in parts)
+		var validParents = new Dictionary<int, int>();
+		foreach (var (child, parent) in parents)
 		{
-			if (!parents.TryGetValue(part.FeatureId, out int parent)) continue;
 			// A chain that cannot reach a root is displayed flat so every part stays accessible.
-			var visited = new HashSet<int> { part.FeatureId };
+			var visited = new HashSet<int> { child };
 			int ancestor = parent;
 			while (visited.Add(ancestor))
 			{
 				if (!parents.TryGetValue(ancestor, out ancestor))
 				{
-					part.ContainerFeatureId = parent;
+					validParents.Add(child, parent);
 					break;
 				}
 			}
 		}
+		return validParents;
 	}
 
 	internal DisplayTemplate ToBrowseTemplate(DisplayTemplate group) => new()

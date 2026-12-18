@@ -476,34 +476,6 @@ internal static class PlacementAttributeOverrideService
 		}
 	}
 
-	private static IEnumerable<SimpleTemplate> GetPlacementTargetTemplates(DisplayTemplate displayTemplate)
-	{
-		if (displayTemplate?.IsGroupChild ?? false)
-		{
-			SimpleTemplate childTemplate = TemplateCache.GetSimpleTemplate(TemplateCache.GetGroupTemplate(displayTemplate.ParentTemplateName)?.SimpleTemplates?.FirstOrDefault((SimpleTemplateReference reference) => reference.FeatureId == displayTemplate.FeatureId && string.Equals(reference.Name, displayTemplate.Name, StringComparison.OrdinalIgnoreCase)));
-			if (childTemplate != null)
-			{
-				yield return childTemplate;
-			}
-			yield break;
-		}
-		SimpleTemplate simpleTemplate = TemplateCache.GetSimpleTemplate(displayTemplate?.Name);
-		if (simpleTemplate != null)
-		{
-			yield return simpleTemplate;
-			yield break;
-		}
-		IEnumerable<SimpleTemplateReference> enumerable = TemplateCache.GetGroupTemplate(displayTemplate?.Name)?.SimpleTemplates;
-		foreach (SimpleTemplateReference templateReference in enumerable ?? Enumerable.Empty<SimpleTemplateReference>())
-		{
-			SimpleTemplate targetTemplate = TemplateCache.GetSimpleTemplate(templateReference);
-			if (targetTemplate != null)
-			{
-				yield return targetTemplate;
-			}
-		}
-	}
-
 	public static string BuildPlacementPartKey(SimpleTemplate template, string parentTemplateName = null, int featureId = 0)
 	{
 		if (template == null)
@@ -555,21 +527,7 @@ internal static class PlacementAttributeOverrideService
 		{
 			return parts;
 		}
-		if (displayTemplate.IsGroupChild)
-		{
-			SimpleTemplateReference childReference = (AddinConfiguration.Templates?.GroupTemplates?.FirstOrDefault((GroupTemplate group) => string.Equals(group.Name, displayTemplate.ParentTemplateName, StringComparison.OrdinalIgnoreCase)))?.SimpleTemplates?.FirstOrDefault((SimpleTemplateReference reference) => reference.FeatureId == displayTemplate.FeatureId && string.Equals(reference.Name, displayTemplate.Name, StringComparison.OrdinalIgnoreCase));
-			SimpleTemplate childTemplate = AddinConfiguration.Templates?.SimpleTemplates?.FirstOrDefault((SimpleTemplate template) => string.Equals(template.Name, childReference?.Name, StringComparison.OrdinalIgnoreCase));
-			if (childTemplate != null)
-			{
-				PlacementAttributeEditorPartState part = await BuildPlacementEditorPartAsync(childTemplate, BuildPlacementPartKey(childTemplate, displayTemplate.ParentTemplateName, displayTemplate.FeatureId), (displayTemplate.FeatureId > 0) ? $"{displayTemplate.FeatureId}. {childTemplate.Name}" : childTemplate.Name, childTemplate.TemplateType, displayTemplate.FeatureId).ConfigureAwait(continueOnCapturedContext: false);
-				if (part != null)
-				{
-					parts.Add(part);
-				}
-			}
-			return parts;
-		}
-		SimpleTemplate simpleTemplate = AddinConfiguration.Templates?.SimpleTemplates?.FirstOrDefault((SimpleTemplate template) => string.Equals(template.Name, displayTemplate.Name, StringComparison.OrdinalIgnoreCase));
+		SimpleTemplate simpleTemplate = displayTemplate.IsGroupChild ? null : TemplateCache.GetSimpleTemplate(displayTemplate.Name);
 		if (simpleTemplate != null)
 		{
 			PlacementAttributeEditorPartState simplePart = await BuildPlacementEditorPartAsync(simpleTemplate, BuildPlacementPartKey(simpleTemplate), simpleTemplate.Name, simpleTemplate.TemplateType, 0).ConfigureAwait(continueOnCapturedContext: false);
@@ -579,14 +537,16 @@ internal static class PlacementAttributeOverrideService
 			}
 			return parts;
 		}
-		GroupTemplate groupTemplate = AddinConfiguration.Templates?.GroupTemplates?.FirstOrDefault((GroupTemplate template) => string.Equals(template.Name, displayTemplate.Name, StringComparison.OrdinalIgnoreCase));
-		IEnumerable<SimpleTemplateReference> enumerable = groupTemplate?.SimpleTemplates;
-		foreach (SimpleTemplateReference templateReference in enumerable ?? Enumerable.Empty<SimpleTemplateReference>())
+		string groupName = displayTemplate.IsGroupChild ? displayTemplate.ParentTemplateName : displayTemplate.Name;
+		var references = displayTemplate.IsGroupChild
+			? TemplateCache.GetContainedPlacement(displayTemplate)?.Parts ?? new[] { TemplateCache.GetGroupChildReference(displayTemplate) }
+			: TemplateCache.GetGroupTemplate(groupName)?.SimpleTemplates;
+		foreach (SimpleTemplateReference templateReference in references ?? Enumerable.Empty<SimpleTemplateReference>())
 		{
-			SimpleTemplate targetTemplate = AddinConfiguration.Templates?.SimpleTemplates?.FirstOrDefault((SimpleTemplate template) => string.Equals(template.Name, templateReference.Name, StringComparison.OrdinalIgnoreCase));
+			SimpleTemplate targetTemplate = TemplateCache.GetSimpleTemplate(templateReference);
 			if (targetTemplate != null)
 			{
-				PlacementAttributeEditorPartState part2 = await BuildPlacementEditorPartAsync(targetTemplate, BuildPlacementPartKey(targetTemplate, groupTemplate.Name, templateReference.FeatureId), (templateReference.FeatureId > 0) ? $"{templateReference.FeatureId}. {targetTemplate.Name}" : targetTemplate.Name, targetTemplate.TemplateType, templateReference.FeatureId).ConfigureAwait(continueOnCapturedContext: false);
+				PlacementAttributeEditorPartState part2 = await BuildPlacementEditorPartAsync(targetTemplate, BuildPlacementPartKey(targetTemplate, groupName, templateReference.FeatureId), (templateReference.FeatureId > 0) ? $"{templateReference.FeatureId}. {targetTemplate.Name}" : targetTemplate.Name, targetTemplate.TemplateType, templateReference.FeatureId).ConfigureAwait(continueOnCapturedContext: false);
 				if (part2 != null)
 				{
 					parts.Add(part2);

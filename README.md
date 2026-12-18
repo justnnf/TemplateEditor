@@ -25,7 +25,7 @@ The add-in does not include a customer template library. Missing configurations 
 
 - Browse by template type, search by name or description, or use **Recents** and **Favourites**. Nested types appear as folders.
 - Icons distinguish points, lines, polygons, table records and combinations within groups.
-- Expand a group to place one part; select the group to place its parts together.
+- Select a group to place all its parts. To place a subset, expand the group and select a container part, such as a switch in a cubicle. Placement includes its contained units at every level and keeps the configured associations between the included parts. Right-click the container and choose **Place Without Contents** to place that part by itself.
 - Standalone cards show the template ID and useful details from its name. Group parts lead with the equipment name and original part number. Cards display the name segments without pipe separators. Status badges sit on the right and move below the text in narrow cards.
 - Parts nest under their configured containers, with the containment count on the container's metadata row. Uncontained parts stay at the group level. Search opens the group and container branches needed to reveal matching parts. Only containment affects the card hierarchy.
 - Use **Search filters** next to the search field to combine category, publication status, template kind and placement type with your search. Pick a parent category to include its subcategories. A group matches a placement filter if it contains that type of part. Administration also offers **Library state** in the same dropdown.
