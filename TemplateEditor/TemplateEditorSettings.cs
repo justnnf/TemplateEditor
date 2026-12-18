@@ -10,6 +10,7 @@ internal sealed record AssetSearchField(string Label, string FieldName, bool Con
 internal sealed class TemplateEditorSettings
 {
 	public List<string> TemplateCaptureFieldNames { get; set; } = TemplateDefaultFields.Initial();
+	public int CaptureDefaultsRevision { get; set; }
 
 	public string TemplateConfigFilePath { get; set; }
 	public string WorkingLibraryFilePath { get; set; }
@@ -208,6 +209,11 @@ internal sealed class TemplateEditorSettings
 	{
 		TemplateStatusFilter = NormalizeChoice(TemplateStatusFilter?.Trim(), "All statuses", "All statuses", "Active", "Obsolete");
 		TemplateCaptureFieldNames = (TemplateCaptureFieldNames ?? TemplateDefaultFields.Initial()).Where(name => !string.IsNullOrWhiteSpace(name)).Select(name => name.Trim()).Where(name => !TemplateDefaultFields.IsExcluded(name)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+		if (CaptureDefaultsRevision < 1)
+		{
+			TemplateDefaultFields.UpgradeInitialCaptureFields(TemplateCaptureFieldNames);
+			CaptureDefaultsRevision = 1;
+		}
 		SplitSearchDistance = Math.Max(0.0, SplitSearchDistance);
 		AssociationSearchDistance = Math.Max(0.0, AssociationSearchDistance);
 		StructuralAttachmentSearchDistance = Math.Max(0.0, StructuralAttachmentSearchDistance);

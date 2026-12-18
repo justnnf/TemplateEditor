@@ -29,7 +29,8 @@ internal static class TemplateSelectionCaptureService
 		SpatialReference spatialReference = view.Map.SpatialReference;
 		if (spatialReference == null || !freeDraw && (!spatialReference.IsProjected || spatialReference.Unit == null))
 			throw new InvalidOperationException("Use a map with a projected coordinate system. Template offsets use the map's linear units. Free draw can use a geographic map.");
-		var wanted = new HashSet<string>((attributeFields ?? "").Split(',').Select(value => value.Trim()).Where(value => value.Length > 0), StringComparer.OrdinalIgnoreCase) { "ASSETGROUP", "ASSETTYPE" };
+		var wanted = new HashSet<string>((attributeFields ?? "").Split(',').Select(value => value.Trim()).Where(value => value.Length > 0), StringComparer.OrdinalIgnoreCase);
+		wanted.UnionWith(TemplateDefaultFields.AutomaticCaptureFields);
 		var capture = new TemplateCapture { Units = spatialReference.Unit?.Name ?? "map units" };
 		var parts = new Dictionary<string, CapturedTemplatePart>(StringComparer.OrdinalIgnoreCase);
 		var associations = new HashSet<CapturedTemplateAssociation>();

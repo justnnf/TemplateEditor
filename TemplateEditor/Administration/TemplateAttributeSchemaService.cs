@@ -12,29 +12,43 @@ namespace TemplateEditor.Administration;
 
 internal static class TemplateAttributeSchemaService
 {
-	public static async Task<IReadOnlyList<TemplateFieldSchema>> ListMapFieldsAsync()
+	internal sealed record MapFields(IReadOnlyList<TemplateFieldSchema> Fields, int UnavailableTables);
+
+	public static async Task<MapFields> ListMapFieldsAsync()
 	{
 		var map = MapView.Active?.Map ?? throw new InvalidOperationException("Open a map to browse its editable fields.");
-		return await QueuedTask.Run(() =>
+		var catalog = await QueuedTask.Run(() =>
 		{
 			var result = new Dictionary<string, TemplateFieldSchema>(StringComparer.OrdinalIgnoreCase);
+			int unavailable = 0;
 			foreach (var member in map.GetLayersAsFlattenedList().OfType<IDisplayTable>().Concat(map.GetStandaloneTablesAsFlattenedList().OfType<IDisplayTable>()))
 			{
-				using var table = member.GetTable();
-				using var definition = table.GetDefinition();
-				var fields = definition.GetFields();
 				try
 				{
-					foreach (var field in fields)
+					using var table = member.GetTable();
+					if (table == null) { unavailable++; continue; }
+					using var definition = table.GetDefinition();
+					var fields = definition.GetFields();
+					try
 					{
-						var schema = new TemplateFieldSchema { Name = field.Name, Alias = field.AliasName, DataType = field.FieldType.ToString(), IsEditable = field.IsEditable };
-						if (schema.CanUseAsDefault) result.TryAdd(field.Name, schema);
+						foreach (var field in fields)
+						{
+							var schema = new TemplateFieldSchema { Name = field.Name, Alias = field.AliasName, DataType = field.FieldType.ToString(), IsEditable = field.IsEditable };
+							if (schema.CanUseAsDefault) result.TryAdd(field.Name, schema);
+						}
 					}
+					finally { foreach (var field in fields) field.Dispose(); }
 				}
-				finally { foreach (var field in fields) field.Dispose(); }
+				catch (Exception exception)
+				{
+					unavailable++;
+					LogService.LogException("Could not read available capture fields from a map layer or table.", exception);
+				}
 			}
-			return (IReadOnlyList<TemplateFieldSchema>)result.Values.OrderBy(field => field.Alias ?? field.Name, StringComparer.OrdinalIgnoreCase).ToArray();
+			return new MapFields(result.Values.OrderBy(field => field.Alias ?? field.Name, StringComparer.OrdinalIgnoreCase).ToArray(), unavailable);
 		});
+		if (!ReferenceEquals(map, MapView.Active?.Map)) throw new InvalidOperationException("The active map changed. Refresh Map Fields to use the current map.");
+		return catalog;
 	}
 	private sealed record Request(CapturedTemplatePart Part, string Defaults);
 	private sealed record Result(CapturedTemplatePart Part, IReadOnlyDictionary<string, TemplateFieldSchema> Fields, string Note);

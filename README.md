@@ -64,6 +64,8 @@ Administration adds an **Admin** badge and library status to the existing librar
 ### Create and edit templates
 
 - Choose **Create Template from Selection** after preparing map features, attributes and associations.
+- In **Template Settings > Administration**, search the active map's eligible fields by name or alias. Choose a field from the dropdown and click **Add**. Select one or more saved fields and click **Remove**, then save your settings. **Add**, **Remove**, and **Refresh Map Fields** use ArcGIS Pro icons.
+- Load Break Ampacity (`LOAD_BREAK_AMPACITY`) is included in the built-in capture defaults when available. Existing settings that still use the previous built-in list pick up the new field automatically. If you use a customized list, you can add it from the dropdown. Asset Group and Asset Type are captured automatically when available.
 - Selection capture uses standard Utility Network layer names such as `ElectricDevice`. If an existing template has a numbered layer name such as `L0ElectricDevice`, open **Edit Template > Default Attributes > Fix layer names**. Review the corrected target and generated names before saving.
 - Choose fixed geometry or free draw. Free draw uses captured features for defaults and associations while geometry follows the placement sketch. Fixed capture requires supported geometry in a projected map.
 - Suggested names follow identifying attributes while **Auto** is enabled. Typing a custom name turns Auto off.

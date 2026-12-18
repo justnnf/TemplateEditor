@@ -1,5 +1,14 @@
 # Release notes
 
+## 3.5.30
+
+- **Load Break Ampacity default.** Added `LOAD_BREAK_AMPACITY` to the built-in capture defaults. Settings that use the previous built-in list pick up the new field on upgrade, and customized lists are preserved.
+- **Capture settings icons.** Added ArcGIS Pro icons to **Add**, **Remove**, and **Refresh Map Fields**.
+
+## 3.5.29
+
+- **Capture field picker.** The Administration settings use a dropdown of eligible fields from the active map. Search by name or alias, use **Add** to include a field, and use **Remove** to drop one or more fields from the saved list.
+
 ## 3.5.28
 
 - **Parallel Copy controls.** The in-map and floating prompts use native **Left** and **Right** radio buttons, with matching **Draw instead** and **Create** buttons and a highlighted **Create** action.

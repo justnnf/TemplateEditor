@@ -47,6 +47,23 @@ public sealed class TemplateEditorSchemaTests
     }
 
     [Fact]
+    public void LoadBreakAmpacityUpgradesBuiltInCaptureDefaultsAndCanStillBeRemoved()
+    {
+        const string ampacity = "LOAD_BREAK_AMPACITY";
+        Assert.Contains(ampacity, new TemplateEditorSettings().TemplateCaptureFieldNames);
+
+        var previousDefaults = TemplateDefaultFields.Initial().Where(field => field != ampacity).ToList();
+        var settings = new TemplateEditorSettings { TemplateCaptureFieldNames = previousDefaults };
+        var upgraded = settings.Clone();
+        Assert.Contains(ampacity, upgraded.TemplateCaptureFieldNames);
+        Assert.True(upgraded.TemplateCaptureFieldNames.Remove(ampacity));
+        Assert.Equal(previousDefaults, upgraded.Clone().TemplateCaptureFieldNames);
+
+        var preferences = new TemplateEditorSettings { TemplateCaptureFieldNames = new() { "manufacturer" } };
+        Assert.Equal(new[] { "manufacturer" }, preferences.Clone().TemplateCaptureFieldNames);
+    }
+
+    [Fact]
     public void NumericJsonDefaultsInTextFieldsRemainValidAndCanBecomeTextWithoutLosingLeadingZeroes()
     {
         var field = new TemplateFieldSchema { Name = "ITEM_NUMBER", DataType = "String", Length = 20 };
