@@ -40,7 +40,7 @@ internal sealed partial class TemplateCompositionWindow : ProWindow
 		AdminIndicator.Status = TemplateWorkingLibrary.StatusLabel;
 		Activated += (_, _) => AdminIndicator.Status = TemplateWorkingLibrary.StatusLabel;
 		_commit = commit;
-		if (draft.IsNameReadOnly) TemplateName.ToolTip = "Group names are retained. Rename individual simple templates in Layout & Associations.";
+		if (draft.IsNameReadOnly) TemplateName.ToolTip = "Replacement keeps this group name. Use Edit Template to rename it.";
 		if (!draft.IsEditing) DetailsTabs.SelectedItem = CaptureTab;
 		_previousTab = DetailsTabs.SelectedItem;
 		SourceInitialized += (_, _) => FitToMonitor(true);

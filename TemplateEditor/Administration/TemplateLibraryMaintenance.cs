@@ -51,6 +51,75 @@ internal static class TemplateLibraryMaintenance
 	}
 	public static string[] Categories(TemplateConfigDocument document) => Catalog(document).Select(entry => entry.Category.Trim()).Where(value => value.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(value => value, StringComparer.OrdinalIgnoreCase).ToArray();
 
+	public static TemplateMaintenancePlan Delete(TemplateConfigDocument document, DisplayTemplate target)
+	{
+		RequireCurrentWorkingTarget(document, target);
+		var removal = TemplateRetirement.Prepare(document, target, "delete");
+		var changes = SqliteWorkingLibrary.CompareWorkingCopies(document, removal.Proposed);
+		string explanation = $"Delete '{target.Name}' from the working library. The review includes any simple definitions used only by this group. Shared definitions and earlier library revisions are retained.";
+		return new(removal.Proposed, changes, explanation);
+	}
+
+	public static TemplateMaintenancePlan ReplaceGroup(TemplateConfigDocument document, DisplayTemplate target,
+		IReadOnlyList<SimpleTemplate> definitions, GroupTemplate group)
+	{
+		RequireCurrentWorkingTarget(document, target);
+		var removal = TemplateRetirement.Prepare(document, target, "replace");
+		if (removal.Record.RemovedGroups.Length != 1 || !string.Equals(group.Name, target.Name, StringComparison.Ordinal))
+			throw new ArgumentException("Choose an existing group and retain its name when replacing it.");
+		int groupIndex = removal.Record.RemovedGroups[0];
+		var originalGroup = Entries(document, "GroupTemplates")[groupIndex];
+		var originalDefinitions = document.ReadConfig().SimpleTemplates;
+		var reusableIds = removal.Record.RemovedDefinitions.GroupBy(index => originalDefinitions[index].Name, StringComparer.OrdinalIgnoreCase)
+			.Where(matches => matches.Count() == 1)
+			.ToDictionary(matches => matches.Key, matches => document.WorkingState.EntryIds["SimpleTemplates"][matches.Single()], StringComparer.OrdinalIgnoreCase);
+		var proposed = removal.Proposed;
+		var survivor = proposed.ReadConfig();
+		var reservedNames = new HashSet<string>(survivor.SimpleTemplates.Select(item => item?.Name)
+			.Concat(survivor.GroupTemplates.Select(item => item?.Name))
+			.Concat(survivor.GroupTemplates.SelectMany(item => item?.SimpleTemplates ?? Enumerable.Empty<SimpleTemplateReference>()).Select(part => part?.Name)),
+			StringComparer.OrdinalIgnoreCase) { group.Name };
+		var renamedParts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+		foreach (var definition in definitions)
+		{
+			string name = definition.Name;
+			for (int suffix = 2; !reservedNames.Add(name); suffix++) name = definition.Name + " (" + suffix + ")";
+			renamedParts.Add(definition.Name, name);
+			definition.Name = name;
+		}
+		foreach (var part in group.SimpleTemplates) part.Name = renamedParts[part.Name];
+		proposed.AppendGroup(definitions, group);
+		for (int index = 0; index < definitions.Count; index++)
+		{
+			string name = definitions[index].Name;
+			if (renamedParts.TryGetValue(name, out string assigned) && Same(name, assigned) && reusableIds.TryGetValue(name, out string id))
+				proposed.WorkingState.EntryIds["SimpleTemplates"][survivor.SimpleTemplates.Count + index] = id;
+		}
+
+		var groups = Entries(proposed, "GroupTemplates");
+		int last = groups.Length - 1;
+		string pointer = "/GroupTemplates/" + last;
+		proposed.SetJsonValue(pointer, originalGroup);
+		foreach (string property in new[] { "Description", "TemplateType", "Status", "SimpleTemplates", "Associations" })
+			if (groups[last].TryGetProperty(property, out var value))
+				proposed.SetJsonProperty(pointer, property, value);
+		proposed.WorkingState.EntryIds["GroupTemplates"][last] = document.WorkingState.EntryIds["GroupTemplates"][groupIndex];
+		var order = Enumerable.Range(0, last).ToList();
+		order.Insert(groupIndex, last);
+		proposed.ReorderArray("/GroupTemplates", order);
+		return new(proposed, SqliteWorkingLibrary.CompareWorkingCopies(document, proposed),
+			$"Replace the geometry, defaults, parts and internal associations of '{target.Name}' with this capture. The group retains its history and shared definitions remain available to other groups.");
+	}
+
+	internal static void RequireCurrentWorkingTarget(TemplateConfigDocument document, DisplayTemplate target)
+	{
+		if (!document.IsWorkingLibrary) throw new InvalidOperationException("This action requires a SQLite working library.");
+		if (target is not { CanPlace: true, IsGroupChild: false }) throw new ArgumentException("Choose a current top-level template.");
+		var entry = ResolveTarget(document, target);
+		if (!string.IsNullOrEmpty(target.LibraryTemplateId) && document.WorkingState.EntryIds[entry.ArrayName][entry.Index] != target.LibraryTemplateId)
+			throw new InvalidOperationException("The template has changed. Reload Templates and try again.");
+	}
+
 	public static TemplateMaintenancePlan AssignCategory(TemplateConfigDocument document, IEnumerable<TemplateLibraryEntry> selected, string category)
 	{
 		category = category?.Trim(); if (string.IsNullOrEmpty(category)) throw new ArgumentException("Choose an existing category or enter a new one.");

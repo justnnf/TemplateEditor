@@ -95,6 +95,77 @@ public sealed class SqliteWorkingLibraryTests
     }
 
     [Fact]
+    public void ReplaceGroupKeepsItsIdentityAndSharedDefinitionsInWorkingHistory()
+    {
+        using var files = new Files();
+        var repo = files.Import();
+        var original = repo.ReadDocument();
+        original.SetStringProperty("/GroupTemplates/0", "CustomProperty", "Keep this");
+        original.SetStringProperty("/SimpleTemplates/1", "Name", "Existing");
+        original.SetStringProperty("/GroupTemplates/0/SimpleTemplates/1", "Name", "Existing");
+        original.Save();
+        var before = repo.ReadDocument();
+        var replacement = new GroupTemplate
+        {
+            Name = "G", TemplateType = "Groups",
+            SimpleTemplates = new()
+            {
+                new() { Name = "Anchor", FeatureId = 1, Location = new() { 0, 0 } },
+                new() { Name = "Pad", FeatureId = 2, Polygon = new() { new() { 0, 0 }, new() { 0, 1 }, new() { 1, 0 } } },
+                new() { Name = "Existing", FeatureId = 3, Location = new() { 2, 1 } }
+            },
+            Associations = new() { new() { Type = "Containment", FromFeatureId = 2, ToFeatureId = 1 } }
+        };
+        var plan = TemplateLibraryMaintenance.ReplaceGroup(before, new DisplayTemplate { Name = "G" }, new[]
+        {
+            new SimpleTemplate { Name = "Anchor", GroupLayer = "ElectricDevice" },
+            new SimpleTemplate { Name = "Pad", GroupLayer = "StructureBoundary" },
+            new SimpleTemplate { Name = "Existing", GroupLayer = "ElectricDevice" }
+        }, replacement);
+        plan.Proposed.Save("Replace group: G");
+
+        var saved = repo.ReadDocument();
+        var config = saved.ReadConfig();
+        Assert.Equal(new[] { "G", "H" }, config.GroupTemplates.Select(group => group.Name));
+        Assert.Equal(new[] { "Anchor (2)", "Pad", "Existing" }, config.GroupTemplates[0].SimpleTemplates.Select(part => part.Name));
+        var link = Assert.Single(config.GroupTemplates[0].Associations);
+        Assert.Equal((2, 1), (link.FromFeatureId, link.ToFeatureId));
+        Assert.Equal("Anchor", Assert.Single(config.GroupTemplates[1].SimpleTemplates).Name);
+        Assert.DoesNotContain(config.SimpleTemplates, part => part.Name == "Same");
+        Assert.Equal(before.WorkingState.EntryIds["GroupTemplates"], saved.WorkingState.EntryIds["GroupTemplates"]);
+        Assert.Equal(before.WorkingState.EntryIds["SimpleTemplates"][0], saved.WorkingState.EntryIds["SimpleTemplates"][0]);
+        Assert.Equal(before.WorkingState.EntryIds["SimpleTemplates"][1], saved.WorkingState.EntryIds["SimpleTemplates"][^1]);
+        Assert.Contains("Keep this", Encoding.UTF8.GetString(saved.GetUtf8()));
+        Assert.Empty(repo.Retirements());
+        Assert.Equal(SourceBytes(), File.ReadAllBytes(files.Source));
+    }
+
+    [Fact]
+    public void RenameAndDeleteKeepHistoryAndLeavePublicationForLater()
+    {
+        using var files = new Files();
+        var repo = files.Import();
+        var before = repo.ReadDocument();
+        var session = new TemplateEditSession(before, new DisplayTemplate { Name = "G" });
+        session.Draft.Name = "H";
+        Assert.Throws<ArgumentException>(() => session.Apply());
+        session.Draft.Name = "New group";
+        session.Apply().Save(session.RevisionNote);
+        var renamed = repo.ReadDocument();
+        Assert.Equal("New group", renamed.ReadConfig().GroupTemplates[0].Name);
+        Assert.Equal(before.WorkingState.EntryIds["GroupTemplates"], renamed.WorkingState.EntryIds["GroupTemplates"]);
+        Assert.Throws<ArgumentException>(() => TemplateLibraryMaintenance.Delete(renamed, new DisplayTemplate { Name = "Anchor" }));
+        var plan = TemplateLibraryMaintenance.Delete(renamed, new DisplayTemplate { Name = "New group" });
+        plan.Proposed.Save("Delete template: New group");
+        var after = repo.ReadDocument();
+        Assert.Equal("H", Assert.Single(after.ReadConfig().GroupTemplates).Name);
+        Assert.Equal(new[] { "Anchor", "Standalone" }, after.ReadConfig().SimpleTemplates.Select(part => part.Name));
+        Assert.Empty(repo.Retirements());
+        Assert.Contains(repo.WorkingRevisions(), revision => revision.Note == "Delete template: New group");
+        Assert.Equal(SourceBytes(), File.ReadAllBytes(files.Source));
+    }
+
+    [Fact]
     public void DomainDescriptionsStayReadableInTemplateEditsAndPreviewExports()
     {
         using var files = new Files();

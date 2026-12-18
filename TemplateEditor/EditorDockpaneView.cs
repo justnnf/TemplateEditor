@@ -726,6 +726,10 @@ public class EditorDockpaneView : UserControl
 		};
 		_itemContextMenu.Items.Add(editTemplate);
 		_itemContextMenu.Opened += (_, _) => editTemplate.IsEnabled = _contextMenuTarget is { IsTypeHeader: false, IsRetired: false };
+		var replaceGroup = new MenuItem { Header = "Replace from Map _Selection…", Icon = CreateMenuIcon("EditingOrganizeTemplates16") };
+		replaceGroup.Click += (_, _) => TaskObservationService.Forget(Administration.TemplateAdministrationService.ReplaceFromSelectionAsync(_contextMenuTarget), "Template replacement failed.");
+		_itemContextMenu.Opened += (_, _) => replaceGroup.Visibility = _contextMenuTarget is { CanPlace: true, IsGroupChild: false, HasChildTemplates: true } ? Visibility.Visible : Visibility.Collapsed;
+		_itemContextMenu.Items.Add(replaceGroup);
 		var restoreTemplate = new MenuItem { Header = "_Restore Template...", Icon = CreateMenuIcon("GenericHistory16") };
 		restoreTemplate.Click += (_, _) => { if (_contextMenuTarget is { IsRetired: true, IsGroupChild: false } target) TaskObservationService.Forget(Administration.TemplateAdministrationService.RestoreAsync(target), "Template restore failed."); };
 		_itemContextMenu.Opened += (_, _) => restoreTemplate.Visibility = _contextMenuTarget is { IsRetired: true, IsGroupChild: false } ? Visibility.Visible : Visibility.Collapsed;
@@ -754,6 +758,10 @@ public class EditorDockpaneView : UserControl
 		};
 		_itemContextMenu.Opened += (_, _) => retireTemplate.IsEnabled = _contextMenuTarget is { IsTypeHeader: false, IsGroupChild: false, IsRetired: false };
 		_itemContextMenu.Items.Add(retireTemplate);
+		var deleteTemplate = new MenuItem { Header = "_Delete Permanently…", Icon = CreateMenuIcon("GenericDeleteRed16") };
+		deleteTemplate.Click += (_, _) => TaskObservationService.Forget(Administration.TemplateAdministrationService.DeleteAsync(_contextMenuTarget), "Template deletion failed.");
+		_itemContextMenu.Opened += (_, _) => deleteTemplate.Visibility = _contextMenuTarget is { CanPlace: true, IsGroupChild: false } ? Visibility.Visible : Visibility.Collapsed;
+		_itemContextMenu.Items.Add(deleteTemplate);
 		_itemContextMenu.Items.Add(new Separator());
 #endif
 		_itemContextMenu.Items.Add(placeWithoutContents);

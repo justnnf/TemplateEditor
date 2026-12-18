@@ -235,9 +235,10 @@ internal sealed class TemplateCompositionViewModel : INotifyPropertyChanged
 	public bool IsEditing { get; set; }
 	public bool IsEditingSimple { get; set; }
 	public bool HasLayoutTab => !IsEditingSimple;
-	public bool IsNameReadOnly => IsEditing && !IsEditingSimple;
+	public bool IsReplacingGroup { get; init; }
+	public bool IsNameReadOnly => IsReplacingGroup;
+	public bool CanSuggestName => !IsEditing && !IsReplacingGroup;
 	public bool CanRepairLayerNames => IsEditing && Parts.Any(part => UtilityNetworkLayerNames.HasServicePrefix(part.Dataset));
-	public bool LayerNamesRepaired { get; private set; }
 	private bool _showNotApplicableFields;
 	public bool ShowNotApplicableFields { get => _showNotApplicableFields; set { _showNotApplicableFields = value; Changed(); } }
 	public bool IsLayoutEditable { get; set; } = true;
@@ -255,8 +256,11 @@ internal sealed class TemplateCompositionViewModel : INotifyPropertyChanged
 		TemplateTypes.Clear();
 		foreach (string value in values.Append(Category).Where(value => !string.IsNullOrWhiteSpace(value)).Select(value => value.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(value => value, StringComparer.OrdinalIgnoreCase)) TemplateTypes.Add(value);
 	}
-	public string Heading => IsEditing ? "Edit template" : "Create template from selection";
-	public string CommitLabel => IsEditing ? "_Save Changes" : "_Save Template";
+	public string Heading => IsReplacingGroup ? "Replace group from map selection" : IsEditing ? "Edit template" : "Create template from selection";
+	public string CommitLabel => IsEditing || IsReplacingGroup ? "_Save Changes" : "_Save Template";
+	public string CaptureInstructions => IsReplacingGroup
+		? "Select the full replacement group in the active map, including the parts you want to keep. Capture their features and associations here."
+		: "Select source features in the active map, then capture them here.";
 	public string SaveHint => IsWorkingLibrary ? "Saved as a SQLite working revision. Production JSON is unchanged." : "Dated backup created before saving changes.";
 	public bool IsCreating => !IsEditing;
 	private string _geometryMode = "Fixed geometry";
@@ -283,7 +287,7 @@ internal sealed class TemplateCompositionViewModel : INotifyPropertyChanged
 	public ICommand RemoveCommand { get; }
 	private bool _useSuggestedName = true, _applyingSuggestedName;
 	private HashSet<string> _existingTemplateNames = new(StringComparer.OrdinalIgnoreCase);
-	public bool UseSuggestedName { get => !IsEditing && _useSuggestedName; set { if (IsEditing || _useSuggestedName == value) return; _useSuggestedName = value; Changed(); if (value) UpdateSuggestedName(); } }
+	public bool UseSuggestedName { get => CanSuggestName && _useSuggestedName; set { if (!CanSuggestName || _useSuggestedName == value) return; _useSuggestedName = value; Changed(); if (value) UpdateSuggestedName(); } }
 	public string NamingHelp => "Auto uses the primary part (part 1): Compatible Unit, then Framing Number or Item Number. Line names add phase and Primary/Secondary. Without an identifier, asset group/type are used. Typing a name switches Auto off.";
 	public void SetExistingTemplateNames(IEnumerable<string> names) { _existingTemplateNames = new(names.Where(value => !string.IsNullOrWhiteSpace(value)).Select(value => value.Trim()), StringComparer.OrdinalIgnoreCase); UpdateSuggestedName(); }
 	private void UpdateSuggestedName()
@@ -426,7 +430,6 @@ internal sealed class TemplateCompositionViewModel : INotifyPropertyChanged
 			}
 		}
 		if (!IsEditingSimple) Name = correctedName;
-		LayerNamesRepaired = true;
 	}
 	public void MarkClean() { HasEdits = false; LayoutChanged = false; OriginChanged = false; MembershipChanged = false; }
 

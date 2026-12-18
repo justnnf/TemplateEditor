@@ -62,6 +62,32 @@ internal static class TemplateAdministrationService
 
 	public static Task CreateAsync() => OpenAsync(null);
 	public static Task EditAsync(DisplayTemplate template) => template?.IsRetired == true ? Task.CompletedTask : OpenAsync(template);
+	public static Task ReplaceFromSelectionAsync(DisplayTemplate template) =>
+		template is { CanPlace: true, IsGroupChild: false, HasChildTemplates: true } ? OpenAsync(template, replace: true) : Task.CompletedTask;
+
+	public static async Task DeleteAsync(DisplayTemplate target)
+	{
+		if (_isOpen || target is not { CanPlace: true, IsGroupChild: false }) return;
+		_isOpen = true;
+		try
+		{
+			string path = ConfiguredPath(), master = TemplateWorkingLibrary.SelectedPath, draft = TemplateWorkingLibrary.ActiveDraftName;
+			var document = await Task.Run(() => TemplateWorkingLibrary.Load(path));
+			var plan = await Task.Run(() => TemplateLibraryMaintenance.Delete(document, target));
+			var owner = FrameworkApplication.Current.MainWindow;
+			if (!await ReviewAsync(document, plan.Proposed, owner, plan.Explanation,
+				"Continue to confirmation", "Administration - Review deletion", plan.Changes)) return;
+			if (ProMessageBox.Show(owner, $"Permanently delete '{target.Name}' from this working library?\n\n" +
+				"It will be removed from the library without a retirement entry. Earlier library revisions remain available.",
+				"Confirm permanent deletion", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+			CheckEditingContext(path, master, draft, document);
+			await Task.Run(() => plan.Proposed.Save("Delete template: " + target.Name));
+			EditorDockpaneViewModel.ReloadConfig();
+			DialogService.ShowToast(TemplateWorkingLibrary.SavedMessage(plan.Proposed, "Template deleted."), "Template Administration", FeedbackSeverity.Success);
+		}
+		catch (Exception exception) { LogService.LogException("Template deletion failed.", exception); DialogService.Show(exception.Message, "Template Deletion"); }
+		finally { _isOpen = false; }
+	}
 	public static async Task RestoreAsync(DisplayTemplate target)
 	{
 		if (_isOpen || target is not { IsRetired: true, IsGroupChild: false } || string.IsNullOrEmpty(target.RetirementId)) return;
@@ -505,7 +531,16 @@ internal static class TemplateAdministrationService
 		return new TemplateSaveReviewWindow(owner, changes ?? TemplateChangeReview.Compare(original, proposed), findings, newErrors.Length == 0, action, title, acknowledgementText: acknowledgementText).ShowDialog() == true;
 	}
 
-	private static async Task OpenAsync(DisplayTemplate target)
+	private static void CheckEditingContext(string path, string master, string draft, TemplateConfigDocument document)
+	{
+		CheckLibrary(path);
+		if (!string.Equals(master, TemplateWorkingLibrary.SelectedPath, StringComparison.OrdinalIgnoreCase) ||
+			!string.Equals(draft, TemplateWorkingLibrary.ActiveDraftName, StringComparison.OrdinalIgnoreCase))
+			throw new IOException("The working library or draft changed. Reopen the template from the library.");
+		PortableWorkingLibrary.AssertWritable(document.WorkingDatabasePath);
+	}
+
+	private static async Task OpenAsync(DisplayTemplate target, bool replace = false)
 	{
 		if (_isOpen) return;
 		_isOpen = true;
@@ -514,17 +549,27 @@ internal static class TemplateAdministrationService
 			AddinConfiguration.ReloadUserSettingsIfMissing();
 			if (!AddinConfiguration.HasValidTemplateConfigPath())
 				throw new InvalidOperationException("Choose a template config in Template Settings before creating or editing templates.");
-			string path = ConfiguredPath();
+			string path = ConfiguredPath(), master = TemplateWorkingLibrary.SelectedPath, activeDraft = TemplateWorkingLibrary.ActiveDraftName;
 			var document = await Task.Run(() => TemplateWorkingLibrary.Load(path));
-			var session = target == null ? null : new TemplateEditSession(document, target);
+			if (replace) TemplateLibraryMaintenance.RequireCurrentWorkingTarget(document, target);
+			var session = target == null || replace ? null : new TemplateEditSession(document, target);
 			PortableWorkingLibrary.AssertWritable(document.WorkingDatabasePath);
 			var draft = session?.Draft ?? new TemplateCompositionViewModel(new TemplateCapture { Units = "map units" })
 			{
-				SourceLabel = path, CaptureFieldNames = string.Join(",", AddinConfiguration.Settings.TemplateCaptureFieldNames ?? TemplateDefaultFields.Initial())
+				IsReplacingGroup = replace, SourceLabel = path, CaptureFieldNames = string.Join(",", AddinConfiguration.Settings.TemplateCaptureFieldNames ?? TemplateDefaultFields.Initial())
 			};
 			draft.IsWorkingLibrary = document.IsWorkingLibrary;
 			draft.SourceLabel = document.WorkingDatabasePath ?? path;
 			var library = document.ReadConfig();
+			if (replace)
+			{
+				var group = library.GroupTemplates.Single(item => string.Equals(item?.Name, target.Name, StringComparison.OrdinalIgnoreCase));
+				draft.Name = group.Name;
+				draft.Description = group.Description;
+				draft.Category = group.TemplateType;
+				draft.TemplateStatus = group.Status;
+				if (group.SimpleTemplates?.Any(part => part?.SketchType != null) == true) draft.GeometryMode = "Free draw";
+			}
 			draft.SetExistingTemplateNames(library.SimpleTemplates.Select(item => item?.Name).Concat(library.GroupTemplates.Select(item => item?.Name)));
 			draft.SetTemplateTypes(library.SimpleTemplates.Where(item => item != null).Select(item => item.TemplateType)
 				.Concat(library.GroupTemplates.Where(item => item != null).Select(item => item.TemplateType)));
@@ -534,10 +579,10 @@ internal static class TemplateAdministrationService
 			bool savedChanges = false;
 			var window = new TemplateCompositionWindow(draft, async model =>
 			{
-				if (!string.Equals(ConfiguredPath(), path, StringComparison.OrdinalIgnoreCase))
-					throw new IOException("The configured library changed while this window was open. Close the editor and reopen the template.");
+				CheckEditingContext(path, master, activeDraft, document);
 				TemplateConfigDocument edited;
 				IReadOnlyList<TemplateValueChange> changes = null;
+				string replacementExplanation = null;
 				if (session != null)
 				{
 					(edited, changes) = session.ApplyForReview();
@@ -545,16 +590,30 @@ internal static class TemplateAdministrationService
 				else
 				{
 					var built = model.Build();
-					edited = document.Fork();
-					edited.AppendGroup(built.Definitions, built.Group);
+					if (replace)
+					{
+						var plan = await Task.Run(() => TemplateLibraryMaintenance.ReplaceGroup(document, target, built.Definitions, built.Group));
+						edited = plan.Proposed;
+						changes = plan.Changes;
+						replacementExplanation = plan.Explanation;
+					}
+					else
+					{
+						edited = document.Fork();
+						edited.AppendGroup(built.Definitions, built.Group);
+					}
 				}
 				savedChanges = edited.HasChanges;
 				if (savedChanges)
 				{
-					if (!await ReviewAsync(document, edited, Application.Current.Windows.OfType<TemplateCompositionWindow>().FirstOrDefault() ?? FrameworkApplication.Current.MainWindow, session != null ? session.SharedChangesMessage() ?? "" : (model.IsFreeDraw ? "Free draw: captured coordinates are omitted. Spatial parts use the new placement sketch; attributes and internal associations are retained." : "Fixed geometry: captured shapes and relative positions are retained."), changes: changes)) return false;
+					string explanation = replacementExplanation ?? (session != null ? session.SharedChangesMessage() ?? "" :
+						model.IsFreeDraw ? "Free draw uses the placement sketch and retains the captured defaults and associations." : "Fixed geometry retains the captured shapes and relative positions.");
+					if (!await ReviewAsync(document, edited, Application.Current.Windows.OfType<TemplateCompositionWindow>().FirstOrDefault() ?? FrameworkApplication.Current.MainWindow,
+						explanation, replace ? "Replace group" : "Save changes", changes: changes)) return false;
 				}
-				await Task.Run(() => edited.Save(session?.RevisionNote ?? "Create template: " + model.Name));
-				savedMessage = TemplateWorkingLibrary.SavedMessage(edited, "Template saved.");
+				CheckEditingContext(path, master, activeDraft, document);
+				await Task.Run(() => edited.Save(session?.RevisionNote ?? (replace ? "Replace group: " : "Create template: ") + model.Name));
+				savedMessage = TemplateWorkingLibrary.SavedMessage(edited, replace ? "Group replaced." : "Template saved.");
 				return true;
 			}) { Owner = FrameworkApplication.Current.MainWindow };
 			if (window.ShowDialog() == true)

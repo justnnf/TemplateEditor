@@ -54,21 +54,21 @@ internal static class TemplateRetirement
 		return changes;
 	}
 
-	public static TemplateRetirementPlan Prepare(TemplateConfigDocument original, DisplayTemplate target)
+	public static TemplateRetirementPlan Prepare(TemplateConfigDocument original, DisplayTemplate target, string action = "retire")
 	{
-		if (target == null || target.IsTypeHeader || target.IsGroupChild) throw new ArgumentException("Choose a top-level simple or group template. Individual group parts cannot be retired independently.");
+		if (target == null || target.IsTypeHeader || target.IsGroupChild) throw new ArgumentException($"Choose a top-level simple or group template to {action}.");
 		var config = original.ReadConfig();
 		var resolved = TemplateCache.ResolveGroupParts(config.SimpleTemplates, config.GroupTemplates);
 		var groups = config.GroupTemplates.Select((item, index) => (item, index)).Where(pair => Same(pair.item?.Name, target.Name)).ToArray();
 		var definitions = config.SimpleTemplates.Select((item, index) => (item, index)).Where(pair => Same(pair.item?.Name, target.Name)).ToArray();
 		if (groups.Length + definitions.Length == 0) throw new ArgumentException("This template no longer exists. Reload the library.");
-		if (groups.Length > 1 || groups.Length > 0 && definitions.Length > 0 || definitions.Length > 1) throw new ArgumentException("This name identifies multiple definitions. Rename the intended definition to a unique name before retiring it.");
+		if (groups.Length > 1 || groups.Length > 0 && definitions.Length > 0 || definitions.Length > 1) throw new ArgumentException($"This name identifies multiple definitions. Give the intended definition a unique name before choosing to {action} it.");
 		int[] removedGroups = groups.Select(pair => pair.index).ToArray();
 		var removed = new HashSet<int>();
 		if (groups.Length > 0)
 		{
 			var group = groups[0].item;
-			if (group.SimpleTemplates == null || group.SimpleTemplates.Any(part => part == null || !resolved.ContainsKey(part))) throw new ArgumentException("Resolve this group's missing parts before retiring it.");
+			if (group.SimpleTemplates == null || group.SimpleTemplates.Any(part => part == null || !resolved.ContainsKey(part))) throw new ArgumentException($"Resolve this group's missing parts before choosing to {action} it.");
 			foreach (var definition in group.SimpleTemplates.Select(part => resolved[part]).Distinct())
 				if (!config.GroupTemplates.Where((_, index) => index != groups[0].index).Any(other => other?.SimpleTemplates?.Any(part => part != null && resolved.TryGetValue(part, out var assigned) && ReferenceEquals(assigned, definition)) == true)) removed.Add(config.SimpleTemplates.IndexOf(definition));
 		}
@@ -76,7 +76,7 @@ internal static class TemplateRetirement
 		{
 			var definition = definitions[0].item;
 			var dependants = config.GroupTemplates.Where(group => group?.SimpleTemplates?.Any(part => part != null && resolved.TryGetValue(part, out var assigned) && ReferenceEquals(assigned, definition)) == true).Select(group => group.Name).ToArray();
-			if (dependants.Length > 0) throw new ArgumentException("This simple template is still used by these active groups:\n\n" + string.Join("\n", dependants) + "\n\nRetire those groups first, or keep the shared simple template active.");
+			if (dependants.Length > 0) throw new ArgumentException("This simple template is still used by these active groups:\n\n" + string.Join("\n", dependants) + "\n\nRemove the references from those groups first, or keep the shared simple template active.");
 			removed.Add(definitions[0].index);
 		}
 		var proposed = original.Fork();

@@ -2,10 +2,9 @@ using System;
 using System.Globalization;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
-using System.Windows.Data;
-using System.Windows.Media;
 using ArcGIS.Desktop.Mapping;
 
 namespace TemplateEditor;
@@ -16,25 +15,11 @@ internal sealed class ParallelCopyPromptDialog : ArcGIS.Desktop.Framework.Contro
 
 	private readonly RadioButton _leftRadioButton;
 
-	private readonly RadioButton _rightRadioButton;
-
 	private IDisposable _previewOverlay;
 
 	private int _previewVersion;
 
 	private Action<bool> _completeInMap;
-
-	private static Brush WindowBackgroundBrush => DialogAppearance.Background;
-
-	private static Brush SurfaceBrush => DialogAppearance.InputBackground;
-
-	private static Brush PrimaryTextBrush => DialogAppearance.Foreground;
-
-	private static Brush ControlBorderBrush => DialogAppearance.ControlBorder;
-
-	private static Brush ButtonBackgroundBrush => DialogAppearance.ButtonBackground;
-
-	private static Brush ButtonHoverBrush => DialogAppearance.ButtonHoverBackground;
 
 	public double OffsetDistance { get; private set; }
 
@@ -48,89 +33,57 @@ internal sealed class ParallelCopyPromptDialog : ArcGIS.Desktop.Framework.Contro
 		base.SizeToContent = SizeToContent.Height;
 		base.ResizeMode = ResizeMode.NoResize;
 		base.WindowStartupLocation = WindowStartupLocation.Manual;
-		base.Background = WindowBackgroundBrush;
-		base.Foreground = PrimaryTextBrush;
-		var grid = new StackPanel
+		var panel = new StackPanel { Margin = new Thickness(DialogAppearance.PlacementInset) };
+		var distanceRow = new DockPanel();
+		var distanceLabel = new Label
 		{
-			Margin = new Thickness(DialogAppearance.PlacementInset),
-			Background = completeInMap == null ? WindowBackgroundBrush : null
-		};
-		var grid2 = new Grid();
-		grid2.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-		grid2.ColumnDefinitions.Add(new ColumnDefinition());
-		grid2.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-		TextBlock element = new TextBlock
-		{
-			Text = "Offset (m)",
+			Content = "_Offset (m)",
 			VerticalAlignment = VerticalAlignment.Center,
-			Foreground = PrimaryTextBrush,
-			Margin = new Thickness(0.0, 0.0, 8.0, 0.0)
+			Padding = new Thickness(0, 0, 8, 0)
 		};
-		grid2.Children.Add(element);
 		_offsetTextBox = new TextBox
 		{
 			Text = defaultOffsetDistance.ToString("0.###", CultureInfo.CurrentCulture),
-			MinWidth = 48,
-			Height = 28,
+			MinHeight = 28,
 			VerticalContentAlignment = VerticalAlignment.Center,
-			Background = SurfaceBrush,
-			Foreground = PrimaryTextBrush,
-			CaretBrush = PrimaryTextBrush,
-			BorderBrush = ControlBorderBrush,
-			SelectionBrush = new SolidColorBrush(Color.FromRgb(0, 120, 215)),
-			SelectionTextBrush = Brushes.White,
-			Padding = new Thickness(6.0, 3.0, 6.0, 3.0),
-			Style = CreateTextBoxStyle()
+			Padding = new Thickness(6, 3, 6, 3)
 		};
-		System.Windows.Automation.AutomationProperties.SetLabeledBy(_offsetTextBox, element);
-		Grid.SetColumn(_offsetTextBox, 1);
-		grid2.Children.Add(_offsetTextBox);
-		_offsetTextBox.TextChanged += delegate
+		distanceLabel.Target = _offsetTextBox;
+		AutomationProperties.SetLabeledBy(_offsetTextBox, distanceLabel);
+		distanceRow.Children.Add(distanceLabel);
+		distanceRow.Children.Add(_offsetTextBox);
+		panel.Children.Add(distanceRow);
+
+		var sideOptions = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
+		var sideLabel = new TextBlock
 		{
-			QueuePreviewRefresh();
+			Text = "Side", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0)
 		};
-		grid.Children.Add(grid2);
-		StackPanel stackPanel = new StackPanel
-		{
-			Orientation = Orientation.Horizontal,
-			Margin = new Thickness(8, 0, 0, 0)
-		};
-		_leftRadioButton = new RadioButton
-		{
-			Content = "Left",
-			IsChecked = defaultLeftSide,
-			Foreground = PrimaryTextBrush,
-			Margin = new Thickness(0.0, 0.0, 6.0, 0.0),
-			Width = 52,
-			Height = 28,
-			Padding = new Thickness(4, 0, 4, 0),
-			Style = CreateSegmentedRadioButtonStyle()
-		};
-		_leftRadioButton.Checked += delegate
-		{
-			QueuePreviewRefresh();
-		};
-		stackPanel.Children.Add(_leftRadioButton);
-		_rightRadioButton = new RadioButton
-		{
-			Content = "Right",
-			IsChecked = !defaultLeftSide,
-			Foreground = PrimaryTextBrush,
-			Width = 52,
-			Height = 28,
-			Padding = new Thickness(4, 0, 4, 0),
-			Style = CreateSegmentedRadioButtonStyle()
-		};
-		_rightRadioButton.Checked += delegate
-		{
-			QueuePreviewRefresh();
-		};
-		stackPanel.Children.Add(_rightRadioButton);
-		Grid.SetColumn(stackPanel, 2);
-		grid2.Children.Add(stackPanel);
-		var actions = DialogAppearance.CreatePlacementActions("Draw instead", (_, _) => Complete(false), "Create", OnCreateClicked, dialogKeyboardActions: completeInMap == null);
-		grid.Children.Add(actions);
-		base.Content = grid;
+		AutomationProperties.SetLabeledBy(sideOptions, sideLabel);
+		_leftRadioButton = new RadioButton { Content = "Left", IsChecked = defaultLeftSide, Margin = new Thickness(0, 0, 12, 0) };
+		var rightRadioButton = new RadioButton { Content = "Right", IsChecked = !defaultLeftSide };
+		sideLabel.SetResourceReference(TextBlock.ForegroundProperty, "Esri_TextControlBrush");
+		_leftRadioButton.SetResourceReference(Control.ForegroundProperty, "Esri_TextControlBrush");
+		rightRadioButton.SetResourceReference(Control.ForegroundProperty, "Esri_TextControlBrush");
+		sideOptions.Children.Add(sideLabel);
+		sideOptions.Children.Add(_leftRadioButton);
+		sideOptions.Children.Add(rightRadioButton);
+		panel.Children.Add(sideOptions);
+		_offsetTextBox.TextChanged += (_, _) => QueuePreviewRefresh();
+		_leftRadioButton.Checked += (_, _) => QueuePreviewRefresh();
+		rightRadioButton.Checked += (_, _) => QueuePreviewRefresh();
+
+		var actions = new UniformGrid { Columns = 2, Margin = new Thickness(0, DialogAppearance.PlacementInset, 0, 0) };
+		var draw = DialogAppearance.CreatePlacementButton("Draw instead", (_, _) => Complete(false));
+		var create = DialogAppearance.CreatePlacementButton("Create", OnCreateClicked);
+		draw.IsCancel = create.IsDefault = completeInMap == null;
+		draw.Margin = new Thickness(0, 0, DialogAppearance.PlacementActionGap / 2, 0);
+		create.Margin = new Thickness(DialogAppearance.PlacementActionGap / 2, 0, 0, 0);
+		create.SetResourceReference(Control.BorderBrushProperty, "Esri_TextCaptionActiveBrush");
+		actions.Children.Add(draw);
+		actions.Children.Add(create);
+		panel.Children.Add(actions);
+		base.Content = panel;
 		base.Loaded += delegate
 		{
 			WindowPlacementHelper.PositionAwayFromMapCenter(this);
@@ -192,67 +145,6 @@ internal sealed class ParallelCopyPromptDialog : ArcGIS.Desktop.Framework.Contro
 	{
 		_previewVersion++;
 		ClearPreviewOverlay();
-	}
-
-	private static Style CreateTextBoxStyle()
-	{
-		Style style = new Style(typeof(TextBox));
-		style.Setters.Add(new Setter(Control.BackgroundProperty, SurfaceBrush));
-		style.Setters.Add(new Setter(Control.ForegroundProperty, PrimaryTextBrush));
-		style.Setters.Add(new Setter(Control.BorderBrushProperty, ControlBorderBrush));
-		style.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(1.0)));
-		style.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(6.0, 3.0, 6.0, 3.0)));
-		return style;
-	}
-
-	private static Style CreateSegmentedRadioButtonStyle()
-	{
-		Style style = new Style(typeof(RadioButton));
-		style.Setters.Add(new Setter(Control.BackgroundProperty, ButtonBackgroundBrush));
-		style.Setters.Add(new Setter(Control.ForegroundProperty, PrimaryTextBrush));
-		style.Setters.Add(new Setter(Control.BorderBrushProperty, ControlBorderBrush));
-		style.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(1.0)));
-		ControlTemplate controlTemplate = new ControlTemplate(typeof(RadioButton));
-		FrameworkElementFactory border = new FrameworkElementFactory(typeof(Border));
-		border.SetBinding(Border.BackgroundProperty, new Binding("Background")
-		{
-			RelativeSource = RelativeSource.TemplatedParent
-		});
-		border.SetBinding(Border.BorderBrushProperty, new Binding("BorderBrush")
-		{
-			RelativeSource = RelativeSource.TemplatedParent
-		});
-		border.SetBinding(Border.BorderThicknessProperty, new Binding("BorderThickness")
-		{
-			RelativeSource = RelativeSource.TemplatedParent
-		});
-		FrameworkElementFactory content = new FrameworkElementFactory(typeof(ContentPresenter));
-		content.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Center);
-		content.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
-		content.SetBinding(FrameworkElement.MarginProperty, new Binding("Padding")
-		{
-			RelativeSource = RelativeSource.TemplatedParent
-		});
-		border.AppendChild(content);
-		controlTemplate.VisualTree = border;
-		style.Setters.Add(new Setter(Control.TemplateProperty, controlTemplate));
-		Trigger selectedTrigger = new Trigger
-		{
-			Property = ToggleButton.IsCheckedProperty,
-			Value = true
-		};
-		selectedTrigger.Setters.Add(new Setter(Control.BackgroundProperty, DialogAppearance.Accent));
-		selectedTrigger.Setters.Add(new Setter(Control.BorderBrushProperty, DialogAppearance.Accent));
-		selectedTrigger.Setters.Add(new Setter(Control.ForegroundProperty, Brushes.White));
-		style.Triggers.Add(selectedTrigger);
-		Trigger hoverTrigger = new Trigger
-		{
-			Property = UIElement.IsMouseOverProperty,
-			Value = true
-		};
-		hoverTrigger.Setters.Add(new Setter(Control.BackgroundProperty, ButtonHoverBrush));
-		style.Triggers.Add(hoverTrigger);
-		return style;
 	}
 
 	private void OnCreateClicked(object sender, RoutedEventArgs e)

@@ -39,7 +39,7 @@ Point templates use a point cursor. Free-draw lines and polygons use sketch tool
 
 Configured layouts display a map preview. Hold **R** and move the mouse to rotate it; press **E** to reset rotation. Preview colours are configurable in ArcGIS Pro Options.
 
-**Parallel Copy** uses selected lines with an offset distance and side. Settings control connected spans, remembered choices and automatic prompting.
+**Parallel Copy** uses selected lines with an offset distance and side. In the map prompt or floating window, choose **Left** or **Right**, then select **Create** to use the offset preview or **Draw instead** to start a new sketch. Both prompts use ArcGIS Pro controls for light and dark themes. Settings control connected spans, remembered choices and automatic prompting.
 
 **Line Split** can split eligible lines beneath placed points or line endpoints. Settings control target groups, search distance, interior-only splitting and handling of single candidates.
 
@@ -66,8 +66,9 @@ Administration adds an **Admin** badge and library status to the existing librar
 - Choose **Create Template from Selection** after preparing map features, attributes and associations.
 - Selection capture uses standard Utility Network layer names such as `ElectricDevice`. If an existing template has a numbered layer name such as `L0ElectricDevice`, open **Edit Template > Default Attributes > Fix layer names**. Review the corrected target and generated names before saving.
 - Choose fixed geometry or free draw. Free draw uses captured features for defaults and associations while geometry follows the placement sketch. Fixed capture requires supported geometry in a projected map.
-- Suggested names follow identifying attributes while **Auto** is enabled. Typing a custom name turns Auto off. Existing template and simple-part names can also be edited.
-- Right-click **Edit Template** to change names, descriptions, template types, defaults and parts. Choose an existing template type or enter a new one.
+- Suggested names follow identifying attributes while **Auto** is enabled. Typing a custom name turns Auto off.
+- Right-click and choose **Edit Template** to rename a group or standalone template in **Template name**, or to edit descriptions, template types, defaults and parts. Individual part names are editable in **Layout & Associations**.
+- To rebuild a group, select the full set of replacement features on the map, including any parts you want to keep. Right-click the existing group and choose **Replace from Map Selection**. Review the captured geometry, defaults and Utility Network associations before saving. The group keeps its name and history, and shared definitions stay available to other groups.
 - In **Default Attributes**, use **Search fields** to filter available fields by alias or schema name. Press **Down** to open the matching fields, select one, and click **+** to add it. The picker uses the active map schema, including fields outside your capture preferences.
 - Use **Ctrl** or **Shift** in **Template Parts** to select multiple rows and edit, add, or remove defaults in the same **Default Attributes** grid. The selection must share a dataset and subtype, and the grid offers compatible fields. **Mixed values** marks differences in existing defaults. Enter a new value to apply it to the selection.
 - To change **Asset Group** and **Asset Type** together, choose the new Asset Group first. The grid reloads fields and domain choices from the active map and flags values that are invalid for the new group. Choose the new Asset Type and review any other flagged defaults before saving. Review also identifies other templates that use the edited definitions. Saved changes stay in the working library until you publish.
@@ -87,6 +88,8 @@ For default attributes, check templates, load their fields with the intended map
 Review lists old/new values, skipped definitions and every group affected by shared parts, including unchecked groups. Shared changes require acknowledgement. Schemas and library revisions are checked again before saving. Accepted bulk changes create one working revision.
 
 Templates can also be duplicated, retired and restored. Retirement is separate from Active/Obsolete: retired templates stay in the working library and are omitted from publication. Administration can browse published, working and retired states with distinct badges. Template history supports reviewing and restoring revisions.
+
+To remove a group or standalone template from the working library without a retirement entry, right-click it and choose **Delete Permanently**. Review the removals, choose **Continue to confirmation**, then confirm in a separate dialog that defaults to **No**. Shared definitions and earlier library revisions are retained. Production picks up the removal when you publish.
 
 ## Working library
 

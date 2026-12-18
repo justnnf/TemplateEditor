@@ -18,7 +18,9 @@ internal sealed class TemplateEditSession
 	private readonly string _pointer;
 	private readonly JsonElement _item;
 	public TemplateCompositionViewModel Draft { get; }
-	internal string RevisionNote => (Draft.MembershipChanged ? PartRemovalRevisionPrefix : "Edit template: ") + Draft.Name;
+	internal string RevisionNote => Draft.MembershipChanged ? PartRemovalRevisionPrefix + Draft.Name
+		: Draft.Name.Trim() != Text(_item, "Name") ? $"Rename template: {Text(_item, "Name")} to {Draft.Name.Trim()}"
+		: "Edit template: " + Draft.Name;
 
 	public TemplateEditSession(TemplateConfigDocument document, DisplayTemplate target)
 	{
@@ -109,17 +111,18 @@ internal sealed class TemplateEditSession
 	private TemplateConfigDocument Apply(Dictionary<string, int[]> originalArrayIndices)
 	{
 		string originalName = Text(_item, "Name");
+		string groupName = Draft.Name?.Trim();
 		if (_groupIndex >= 0 && Draft.Name != originalName)
 		{
-			if (!Draft.LayerNamesRepaired || Draft.Name != UtilityNetworkLayerNames.Canonical(originalName))
-				throw new ArgumentException("Group names are retained except when correcting a numbered layer name.");
-			if (_config.SimpleTemplates.Any(item => Same(item?.Name, Draft.Name)) ||
-				_config.GroupTemplates.Where((_, index) => index != _groupIndex).Any(item => Same(item?.Name, Draft.Name)))
-				throw new ArgumentException($"The template name '{Draft.Name}' is already used in this library.");
+			if (string.IsNullOrWhiteSpace(groupName)) throw new ArgumentException("Enter a group template name.");
+			if (_config.SimpleTemplates.Any(item => Same(item?.Name, groupName)) ||
+				_config.GroupTemplates.Where((_, index) => index != _groupIndex).Any(item => Same(item?.Name, groupName)) ||
+				Draft.Parts.Any(part => Same(part.TemplatePartName?.Trim(), groupName)))
+				throw new ArgumentException($"The template name '{groupName}' is already used in this library.");
 		}
 		var renames = DefinitionRenames();
 		var result = _document.Fork();
-		if (_groupIndex >= 0) SetText(result, _pointer, _item, "Name", Draft.Name);
+		if (_groupIndex >= 0 && Draft.Name != originalName) SetText(result, _pointer, _item, "Name", groupName);
 		foreach (var rename in renames) result.SetValue($"/SimpleTemplates/{rename.Key}/Name", rename.Value);
 		foreach (var change in GroupLayerChanges())
 			result.SetValue($"/SimpleTemplates/{change.Key}/GroupLayer", change.Value);

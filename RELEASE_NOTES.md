@@ -1,5 +1,15 @@
 # Release notes
 
+## 3.5.28
+
+- **Parallel Copy controls.** The in-map and floating prompts use native **Left** and **Right** radio buttons, with matching **Draw instead** and **Create** buttons and a highlighted **Create** action.
+
+## 3.5.27
+
+- **Replace groups from map selection.** Capture the full replacement group and review its geometry, attributes and Utility Network associations. The group keeps its name and working history.
+- **Rename templates.** Change the name of a group or standalone template in **Edit Template**.
+- **Permanent deletion.** **Delete Permanently** requires a removal review followed by a separate confirmation that defaults to **No**. It creates a working revision without a retirement entry. Shared definitions and earlier revisions are retained. Production changes through publishing.
+
 ## 3.5.26
 
 - **Place a part with its contents.** Selecting a container part in the template library now places it with all its contained units by default, including nested units. The selected part anchors the placement, and configured associations between the included parts are carried through. Choose **Place Without Contents** from the part's context menu to place it by itself.
