@@ -49,7 +49,7 @@ internal sealed class CapturedTemplatePart : INotifyPropertyChanged
 	public HashSet<string> AllowedFields { get; init; } = new(StringComparer.OrdinalIgnoreCase);
 	private string _defaultsJson;
 	private string _baselineDefaults;
-	private bool _subtypeChanged;
+	internal bool SubtypeChanged => ReadField(_defaultsJson, _subtypeFieldName) != ReadField(_baselineDefaults, _subtypeFieldName);
 	private string _resolvedSubtypeValue;
 	private string _subtypeFieldName = "ASSETGROUP";
 	public bool RequiresSubtypeRefresh => ReadField(_defaultsJson, _subtypeFieldName) != (_resolvedSubtypeValue ?? ReadField(_baselineDefaults, _subtypeFieldName));
@@ -74,8 +74,6 @@ internal sealed class CapturedTemplatePart : INotifyPropertyChanged
 		set
 		{
 			if (_defaultsJson == value) return;
-			foreach (var field in FieldSchemas.Values.Where(field => field.IsSubtype))
-				if (ReadField(_defaultsJson, field.Name) != ReadField(value, field.Name)) _subtypeChanged = true;
 			_baselineDefaults ??= value;
 			_defaultsJson = value; _attributeRows = null;
 			PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DefaultsJson))); PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(AttributeRows))); PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(AvailableFields)));
@@ -109,11 +107,12 @@ internal sealed class CapturedTemplatePart : INotifyPropertyChanged
 			try
 			{
 				using var document = JsonDocument.Parse(DefaultsJson ?? "{}");
+				bool validateDomain = SubtypeChanged;
 				if (document.RootElement.ValueKind == JsonValueKind.Object)
 					foreach (var property in document.RootElement.EnumerateObject())
 					{
 						FieldSchemas.TryGetValue(property.Name, out var schema);
-						var row = new TemplateAttributeRow(property.Name, property.Value, schema, _subtypeChanged);
+						var row = new TemplateAttributeRow(property.Name, property.Value, schema, validateDomain);
 						row.PropertyChanged += (_, args) => { if (args.PropertyName != nameof(TemplateAttributeRow.Error)) PropertyChanged?.Invoke(this, new PropertyChangedEventArgs("AttributeEdited")); };
 						_attributeRows.Add(row);
 					}
@@ -176,7 +175,7 @@ internal sealed class CapturedTemplatePart : INotifyPropertyChanged
 
 	public void CommitAttributeEdits(bool validateSchema = true)
 	{
-		if (validateSchema && _subtypeChanged) foreach (var row in AttributeRows.Where(row => row.HasDomain)) row.ReadValue();
+		if (validateSchema && SubtypeChanged) foreach (var row in AttributeRows.Where(row => row.HasDomain)) row.ReadValue();
 		if (_attributeRows?.Any(row => row.HasChanges) == true)
 		{
 			var changes = _attributeRows.Where(row => row.HasChanges).Select(row => (row.Field, Value: row.ReadValue())).ToArray();

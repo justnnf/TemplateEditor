@@ -174,31 +174,62 @@ internal sealed partial class TemplateCompositionWindow : ProWindow
 		AvailableFields.IsDropDownOpen = true;
 		args.Handled = true;
 	}
-	private void AddAttribute(object sender, RoutedEventArgs args)
+	private async void AddAttribute(object sender, RoutedEventArgs args)
 	{
-		if (AvailableFields.SelectedItem is not TemplateFieldSchema field) return;
+		if (_busy || AvailableFields.SelectedItem is not TemplateFieldSchema field) return;
 		try
 		{
-			if (AttributeEditor is TemplatePartAttributeSelection edit) ApplySelectionEdit(edit, new(field.Name, null, AddOnly: true));
+			if (AttributeEditor is TemplatePartAttributeSelection edit) await ApplySelectionEditAsync(edit, new(field.Name, null, AddOnly: true));
 			else _draft.SelectedPart?.AddAttribute(field);
 			ValidationMessage.Text = "Field added. Set its default value before saving.";
 		}
 		catch (Exception exception) { ValidationMessage.Text = exception.Message; }
 	}
-	private void RemoveAttribute(object sender, RoutedEventArgs args)
+	private async void RemoveAttribute(object sender, RoutedEventArgs args)
 	{
-		if (AttributeGrid.SelectedItem is not TemplateAttributeRow row) return;
+		if (_busy || AttributeGrid.SelectedItem is not TemplateAttributeRow row) return;
 		try
 		{
-			if (AttributeEditor is TemplatePartAttributeSelection edit) ApplySelectionEdit(edit, new(row.Field, null));
+			if (AttributeEditor is TemplatePartAttributeSelection edit) await ApplySelectionEditAsync(edit, new(row.Field, null));
 			else _draft.SelectedPart?.RemoveAttribute(row);
 		}
 		catch (Exception exception) { ValidationMessage.Text = exception.Message; }
 	}
-	private void ApplySelectionEdit(TemplatePartAttributeSelection edit, TemplatePartDefaultEdit change)
-	{
-		edit.Commit(change);
+	private void RefreshAttributeSelection(TemplatePartAttributeSelection edit) =>
 		SetAttributeSelection(new TemplatePartAttributeSelection(_draft.Parts, edit.Parts) { AttributeSearchText = edit.AttributeSearchText });
+
+	private async Task ApplySelectionEditAsync(TemplatePartAttributeSelection edit, TemplatePartDefaultEdit change = null)
+	{
+		var targets = TemplatePartAttributes.Targets(_draft.Parts, edit.Parts);
+		var previous = targets.Select(part => (Part: part, part.DefaultsJson, part.FieldSchemas)).ToArray();
+		edit.Commit(change);
+		if (!targets.Any(part => part.RequiresSubtypeRefresh))
+		{
+			RefreshAttributeSelection(edit);
+			return;
+		}
+
+		SetBusy(true);
+		try
+		{
+			ValidationMessage.Text = "Loading fields and domains for the new asset group…";
+			_draft.SchemaStatus = await TemplateAttributeSchemaService.LoadAsync(targets);
+			if (targets.Any(part => part.RequiresSubtypeRefresh || !part.FieldSchemas.Values.Any(field => field.IsSubtype)))
+				throw new InvalidOperationException("Open the matching map to load the new asset group's fields. The batch edit was reverted.");
+			RefreshAttributeSelection(edit);
+			ValidationMessage.Text = "Asset group updated. Review Asset Type and other domain values before saving.";
+		}
+		catch
+		{
+			foreach (var state in previous)
+			{
+				state.Part.DefaultsJson = state.DefaultsJson;
+				state.Part.ApplyFieldSchemas(state.FieldSchemas);
+			}
+			RefreshAttributeSelection(edit);
+			throw;
+		}
+		finally { SetBusy(false); }
 	}
 
 	private async void SaveChanges(object sender, RoutedEventArgs args)
@@ -207,13 +238,11 @@ internal sealed partial class TemplateCompositionWindow : ProWindow
 		SetBusy(true);
 		try
 		{
-			if (AttributeEditor is TemplatePartAttributeSelection edit)
-			{
-				edit.Commit();
-				SetAttributeSelection(new TemplatePartAttributeSelection(_draft.Parts, edit.Parts) { AttributeSearchText = edit.AttributeSearchText });
-			}
+			var edit = AttributeEditor as TemplatePartAttributeSelection;
+			edit?.Commit();
 			ValidationMessage.Text = _draft.IsWorkingLibrary ? "Saving a working revision to SQLite…" : "Saving template and archiving the previous config…";
 			_draft.SchemaStatus = await TemplateAttributeSchemaService.LoadAsync(_draft.Parts);
+			if (edit != null) RefreshAttributeSelection(edit);
 			foreach (var part in _draft.Parts)
 			{
 				if (part.RequiresSubtypeRefresh) throw new InvalidOperationException("Open the matching map layer and reload its field definitions before saving a changed asset group.");
@@ -256,11 +285,24 @@ internal sealed partial class TemplateCompositionWindow : ProWindow
 	}
 	private async void DomainSelectionChanged(object sender, SelectionChangedEventArgs args)
 	{
-		if (_busy || _draft == null || (sender as FrameworkElement)?.DataContext is not TemplateAttributeRow { IsSubtype: true, HasChanges: true } || _draft.SelectedPart == null) return;
-		SetBusy(true);
-		try { _draft.SchemaStatus = await TemplateAttributeSchemaService.LoadAsync(new[] { _draft.SelectedPart }); }
+		if (_busy || _draft == null || args.AddedItems.Count == 0 ||
+			(sender as FrameworkElement)?.DataContext is not TemplateAttributeRow { IsSubtype: true } row) return;
+		var editor = AttributeEditor;
+		// Let the ComboBox finish writing its selection to the bound row before committing it.
+		await Dispatcher.Yield(DispatcherPriority.DataBind);
+		if (_busy || !ReferenceEquals(editor, AttributeEditor) || !row.HasChanges) return;
+		try
+		{
+			if (editor is TemplatePartAttributeSelection edit && edit.AttributeRows.Contains(row))
+				await ApplySelectionEditAsync(edit);
+			else if (editor is CapturedTemplatePart part && part.AttributeRows.Contains(row))
+			{
+				SetBusy(true);
+				try { _draft.SchemaStatus = await TemplateAttributeSchemaService.LoadAsync(new[] { part }); }
+				finally { SetBusy(false); }
+			}
+		}
 		catch (Exception exception) { ValidationMessage.Text = exception.Message; }
-		finally { SetBusy(false); }
 	}
 	private async void DetailsTabChanged(object sender, SelectionChangedEventArgs args)
 	{

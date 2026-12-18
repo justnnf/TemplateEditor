@@ -31,7 +31,7 @@ internal static class TemplatePartAttributes
 	{
 		if (parts.Count == 0) return Array.Empty<TemplateFieldSchema>();
 		return parts[0].FieldSchemas.Values
-			.Where(field => field.CanUseAsDefault && CanChangeField(parts[0], field.Name))
+			.Where(field => field.CanUseAsDefault)
 			.Where(field => parts.Skip(1).All(part => part.FieldSchemas.TryGetValue(field.Name, out var other) &&
 				TemplateBulkAttributes.SchemaSignature(field) == TemplateBulkAttributes.SchemaSignature(other)))
 			.OrderBy(field => field.Alias ?? field.Name, StringComparer.OrdinalIgnoreCase).ToArray();
@@ -40,10 +40,10 @@ internal static class TemplatePartAttributes
 	internal static IReadOnlyList<string> RemovableFields(IReadOnlyList<CapturedTemplatePart> parts) => parts
 		.SelectMany(part => part.AttributeRows.Select(row => row.Field))
 		.Distinct(StringComparer.OrdinalIgnoreCase)
-		.Where(field => parts.All(part => CanChangeField(part, field)))
+		.Where(field => parts.All(part => CanRemoveField(part, field)))
 		.OrderBy(field => field, StringComparer.OrdinalIgnoreCase).ToArray();
 
-	private static bool CanChangeField(CapturedTemplatePart part, string field) =>
+	private static bool CanRemoveField(CapturedTemplatePart part, string field) =>
 		!field.Equals("ASSETGROUP", StringComparison.OrdinalIgnoreCase) &&
 		!field.Equals("ASSETTYPE", StringComparison.OrdinalIgnoreCase) &&
 		(!part.FieldSchemas.TryGetValue(field, out var schema) || !schema.IsSubtype);

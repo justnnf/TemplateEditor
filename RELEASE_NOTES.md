@@ -1,5 +1,9 @@
 # Release notes
 
+## 3.5.25
+
+- **Asset Group and Asset Type across template parts.** Select parts that share a dataset and starting subtype, then edit both fields in **Default Attributes**. Changing Asset Group refreshes the Asset Type choices from the active map and flags defaults that need attention. Save review identifies shared definitions, and edits stay in the working library until you publish.
+
 ## 3.5.24
 
 - **Inline multi-part editing.** Select multiple rows with **Ctrl** or **Shift** in Template Parts. The regular Default Attributes grid can edit, add, or remove defaults for parts with the same dataset and subtype. It shows compatible fields and flags mixed values.

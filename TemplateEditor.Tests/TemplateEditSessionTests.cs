@@ -491,6 +491,62 @@ public sealed class TemplateEditSessionTests
     }
 
     [Fact]
+    public void MultiPartAssetGroupAndTypeUseTheNewDomainAndPreserveThePlacementTarget()
+    {
+        var doc = Document();
+        for (int index = 0; index < 3; index++)
+        {
+            string path = $"/SimpleTemplates/{index}";
+            doc.SetStringProperty(path, "SubtypeLayer", "Old group");
+            using var defaults = JsonDocument.Parse(index == 1
+                ? """{"ASSETGROUP":1,"ASSETTYPE":10}"""
+                : """{"ASSETGROUP":"Old group","ASSETTYPE":"Old type"}""");
+            doc.SetJsonValue(path + "/DefaultFieldValues", defaults.RootElement);
+        }
+        var session = new TemplateEditSession(doc, Group());
+        var parts = session.Draft.Parts;
+        var selected = parts.Take(2).ToArray();
+        TemplateFieldSchema Choice(string name, bool isSubtype, params (int Code, string Label)[] values) => new()
+        {
+            Name = name, DataType = "Integer", IsSubtype = isSubtype,
+            Choices = values.Select(value => new TemplateDomainChoice(JsonSerializer.SerializeToElement(value.Code), value.Label)).ToList()
+        };
+        var groups = Choice("ASSETGROUP", true, (1, "Old group"), (2, "New group"));
+        void LoadSchemas(CapturedTemplatePart part, TemplateFieldSchema type) =>
+            part.ApplyFieldSchemas(new[] { groups, type }.ToDictionary(field => field.Name));
+        foreach (var part in parts) LoadSchemas(part, Choice("ASSETTYPE", false, (10, "Old type"), (11, "Another old type")));
+
+        var batch = new TemplatePartAttributeSelection(parts, selected);
+        var typeRow = batch.AttributeRows.Single(row => row.Field == "ASSETTYPE");
+        typeRow.SelectedChoice = typeRow.Choices.Single(choice => choice.Description == "Another old type");
+        batch.Commit();
+        Assert.All(selected, part => Assert.False(part.RequiresSubtypeRefresh));
+        Assert.Empty(TemplatePartAttributes.RemovableFields(selected));
+
+        batch = new TemplatePartAttributeSelection(parts, selected);
+        var groupRow = batch.AttributeRows.Single(row => row.IsSubtype);
+        groupRow.SelectedChoice = groupRow.Choices.Single(choice => choice.Description == "New group");
+        batch.Commit();
+        Assert.All(selected, part => Assert.True(part.RequiresSubtypeRefresh));
+        foreach (var part in selected) LoadSchemas(part, Choice("ASSETTYPE", false, (20, "New type")));
+        Assert.Throws<FormatException>(() => session.Apply());
+
+        batch = new TemplatePartAttributeSelection(parts, selected);
+        typeRow = batch.AttributeRows.Single(row => row.Field == "ASSETTYPE");
+        Assert.DoesNotContain(typeRow.Choices, choice => choice.Description == "Another old type");
+        typeRow.SelectedChoice = typeRow.Choices.Single(choice => choice.Description == "New type");
+        batch.Commit();
+        var saved = session.Apply().ReadConfig();
+        Assert.All(saved.SimpleTemplates.Take(2), item => Assert.Equal("New group", item.SubtypeLayer));
+        Assert.Equal("New type", ((JsonElement)saved.SimpleTemplates[0].DefaultFieldValues["ASSETTYPE"]).GetString());
+        Assert.Equal(20, ((JsonElement)saved.SimpleTemplates[1].DefaultFieldValues["ASSETTYPE"]).GetInt32());
+        Assert.Equal("Old group", saved.SimpleTemplates[2].SubtypeLayer);
+        Assert.Equal("Old type", ((JsonElement)saved.SimpleTemplates[2].DefaultFieldValues["ASSETTYPE"]).GetString());
+        Assert.Single(saved.GroupTemplates[0].Associations);
+        Assert.Contains("H", session.SharedChangesMessage());
+    }
+
+    [Fact]
     public void InlineMultiPartEditingBlocksDifferentSubtypesWithIdenticalFieldSchemas()
     {
         var first = new CapturedTemplatePart { Dataset = "ElectricDevice", SubtypeLayer = "Switch", DefaultsJson = "{\"value\":1}" };

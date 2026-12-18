@@ -53,6 +53,7 @@ internal sealed class TemplatePartAttributeSelection : INotifyPropertyChanged
 		}).ToArray();
 		var rows = new List<TemplateAttributeRow>();
 		var available = new List<TemplateFieldSchema>();
+		bool validateDomain = targets.Any(part => part.SubtypeChanged);
 		foreach (var field in fields)
 		{
 			var values = storedRows.Select(attributes =>
@@ -61,7 +62,7 @@ internal sealed class TemplatePartAttributeSelection : INotifyPropertyChanged
 			if (values.All(value => value == null)) continue;
 			bool mixed = values.Any(value => value == null || value.Value.GetRawText() != values[0]?.GetRawText());
 			var seed = mixed ? JsonSerializer.SerializeToElement<object>(null) : values[0].Value;
-			rows.Add(new TemplateAttributeRow(field.Name, seed, field, mixedValues: mixed));
+			rows.Add(new TemplateAttributeRow(field.Name, seed, field, strictDomain: validateDomain, mixedValues: mixed));
 		}
 		_availableFields = available;
 		AttributeRows = rows;
