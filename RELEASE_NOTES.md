@@ -1,5 +1,12 @@
 # Release notes
 
+## 3.5.31
+
+- **Placement responsiveness.** Activation checks each shared target once, avoids redundant recent-template writes, and shows a short status when target checks take longer. Timing logs now include placement build, edit execution, and association processing.
+- **Placement recovery.** A failed line or polygon placement can restore its sketch before any edits are created. Pending placement overrides are kept for the retry. If only configured associations fail after placement, retry eligible associations using the features and rows already created.
+- **Capture review.** See which parts came from the map selection, which were included through containment, and which associations were excluded because an endpoint was outside the capture.
+- **Changed-template placement tests.** Test added and updated templates against the recorded production release, including groups affected by shared-part updates. The runner checks targets against the selected disposable file geodatabase and produces a report labeled with the working revision. Production changes through explicit publishing.
+
 ## 3.5.30
 
 - **Load Break Ampacity default.** Added `LOAD_BREAK_AMPACITY` to the built-in capture defaults. Settings that use the previous built-in list pick up the new field on upgrade, and customized lists are preserved.

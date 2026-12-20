@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Globalization;
+using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
@@ -20,6 +22,20 @@ public partial class PlacementTestView : UserControl
 	public PlacementTestView()
 	{
 		InitializeComponent();
+#if !TEMPLATE_ADMINISTRATION
+		ChangedOnly.IsChecked = false;
+		ChangedOnly.Visibility = Visibility.Collapsed;
+#endif
+	}
+
+	private void BrowseWorkspaceClicked(object sender, RoutedEventArgs args)
+	{
+		using var dialog = new System.Windows.Forms.FolderBrowserDialog
+		{
+			Description = "Select the disposable test file geodatabase",
+			ShowNewFolderButton = false
+		};
+		if (dialog.ShowDialog() == System.Windows.Forms.DialogResult.OK) Workspace.Text = dialog.SelectedPath;
 	}
 
 	private async void RunClicked(object sender, RoutedEventArgs e)
@@ -34,6 +50,14 @@ public partial class PlacementTestView : UserControl
 			CopyButton.IsEnabled = false;
 			return;
 		}
+		string workspace = Workspace.Text.Trim();
+		if (!string.Equals(Path.GetExtension(Path.TrimEndingDirectorySeparator(workspace)), ".gdb", StringComparison.OrdinalIgnoreCase) ||
+			!Directory.Exists(workspace))
+		{
+			Report.Text = "Choose the disposable .gdb used by your test map.";
+			return;
+		}
+		bool changedOnly = ChangedOnly.IsChecked == true;
 
 		string mapName = view.Map.Name;
 		var window = Window.GetWindow(this);
@@ -47,6 +71,7 @@ public partial class PlacementTestView : UserControl
 		RunButton.IsEnabled = false;
 		Spacing.IsEnabled = false;
 		LineLength.IsEnabled = false;
+		Workspace.IsEnabled = ChangedOnly.IsEnabled = false;
 		StopButton.IsEnabled = true;
 		StopButton.Focus();
 		CopyButton.IsEnabled = false;
@@ -54,12 +79,31 @@ public partial class PlacementTestView : UserControl
 		var results = new List<PlacementTestResult>();
 		string stopped = null;
 		int total = 0;
+		string scope = "All templates";
 		try
 		{
-			var templates = EditorDockpaneViewModel.GetPlacementTestTemplates();
+			IReadOnlyList<PlacementTestCase> templates;
+#if TEMPLATE_ADMINISTRATION
+			string path = AddinConfiguration.TemplateConfigFilePath;
+			(templates, scope) = await Task.Run(() =>
+			{
+				var library = Administration.TemplateWorkingLibrary.Open(path);
+				var working = library.ReadDocument();
+				string source = $"Working revision {working.WorkingState.CommitId}";
+				if (!changedOnly) return (PlacementTestCase.FromConfig(working.ReadConfig()), "All templates in " + source);
+				var baseline = library.ReadPublishedBaseline();
+				return (Administration.PublicationSummaries.ChangedPlacementTests(baseline, working), source + " compared with the recorded production release");
+			});
+#else
+			var config = AddinConfiguration.Templates ?? throw new InvalidOperationException("Load the template configuration first.");
+			templates = PlacementTestCase.FromConfig(config);
+#endif
 			total = templates.Count;
 			if (total == 0)
-				throw new InvalidOperationException("All contains no templates. Load your template configuration first.");
+			{
+				stopped = changedOnly ? "No added or changed templates to place." : "The configuration contains no templates to place.";
+				return;
+			}
 
 			var origin = view.Extent?.Center;
 			if (origin?.SpatialReference?.IsProjected != true || origin.SpatialReference.Unit is not LinearUnit unit)
@@ -85,7 +129,7 @@ public partial class PlacementTestView : UserControl
 				double x = origin.X + i % columns * step;
 				double y = origin.Y - i / columns * step;
 				results.Add(await CommonFunctions.TestPlacementAsync(template,
-					type => CreateSketch(origin.SpatialReference, type, x, y, length, step / 2)));
+					type => CreateSketch(origin.SpatialReference, type, x, y, length, step / 2), view, workspace));
 			}
 		}
 		catch (Exception exception)
@@ -94,11 +138,12 @@ public partial class PlacementTestView : UserControl
 		}
 		finally
 		{
-			Report.Text = FormatReport(mapName, spacing, lineLength, total, results, stopped);
+			Report.Text = FormatReport(mapName, scope, spacing, lineLength, total, results, stopped);
 			CopyButton.IsEnabled = true;
 			RunButton.IsEnabled = true;
 			Spacing.IsEnabled = true;
 			LineLength.IsEnabled = true;
+			Workspace.IsEnabled = ChangedOnly.IsEnabled = true;
 			StopButton.IsEnabled = false;
 			window.Closing -= preventClose;
 			CopyButton.Focus();
@@ -144,13 +189,13 @@ public partial class PlacementTestView : UserControl
 		};
 	}
 
-	private static string FormatReport(string mapName, double spacing, double lineLength, int total,
+	private static string FormatReport(string mapName, string scope, double spacing, double lineLength, int total,
 		IReadOnlyList<PlacementTestResult> results, string stopped)
 	{
 		int placed = results.Count(result => result.Status == "Placed");
 		int partial = results.Count(result => result.Status == "Partially placed");
 		int failed = results.Count - placed - partial;
-		var header = $"Placement test - {mapName}\nGrid spacing: {spacing:g} m | Fallback line: {lineLength:g} m\n" +
+		var header = $"Placement test - {mapName}\n{scope}\nGrid spacing: {spacing:g} m | Fallback line: {lineLength:g} m\n" +
 			$"{placed} placed, {partial} partially placed, {failed} failed, {total - results.Count} skipped";
 		if (stopped != null)
 			header += "\n" + stopped;
@@ -171,5 +216,22 @@ public partial class PlacementTestView : UserControl
 		{
 			DialogService.Show(exception.Message, "Copy placement test report");
 		}
+	}
+
+	private void SaveReportClicked(object sender, RoutedEventArgs args)
+	{
+		var dialog = new Microsoft.Win32.SaveFileDialog
+		{
+			Title = "Save placement test report", FileName = "Placement test report.txt",
+			Filter = "Text report (*.txt)|*.txt", DefaultExt = ".txt"
+		};
+		if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
+		try
+		{
+			if (!string.Equals(Path.GetExtension(dialog.FileName), ".txt", StringComparison.OrdinalIgnoreCase))
+				throw new IOException("Choose a .txt file for the test report.");
+			File.WriteAllText(dialog.FileName, Report.Text);
+		}
+		catch (Exception exception) { DialogService.Show(exception.Message, "Save placement test report"); }
 	}
 }

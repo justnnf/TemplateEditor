@@ -34,6 +34,7 @@ internal static class TemplateSelectionCaptureService
 		var capture = new TemplateCapture { Units = spatialReference.Unit?.Name ?? "map units" };
 		var parts = new Dictionary<string, CapturedTemplatePart>(StringComparer.OrdinalIgnoreCase);
 		var associations = new HashSet<CapturedTemplateAssociation>();
+		var endpointLabels = new Dictionary<string, string>();
 		foreach (var selection in view.Map.GetSelection().ToDictionary())
 		{
 			cancellationToken.ThrowIfCancellationRequested();
@@ -44,21 +45,24 @@ internal static class TemplateSelectionCaptureService
 			while (cursor.MoveNext())
 			{
 				using Row row = cursor.Current;
+				capture.SelectedPartKeys.Add(Key(table, row.GetGlobalID(), row.GetObjectID()));
 				ReadRow(table, row, network);
 			}
 		}
 		if (parts.Count == 0) throw new InvalidOperationException("Select at least one point, line, or polygon feature in the active map.");
 		if (!parts.Values.Any(part => part.IsSpatial)) throw new InvalidOperationException("Include a spatial feature to define the template origin.");
 		capture.Parts.AddRange(parts.Values);
-		int external = 0;
 		foreach (CapturedTemplateAssociation association in associations)
 		{
 			cancellationToken.ThrowIfCancellationRequested();
-			if (!parts.ContainsKey(association.FromKey) || !parts.ContainsKey(association.ToKey)) { external++; continue; }
+			if (!parts.ContainsKey(association.FromKey) || !parts.ContainsKey(association.ToKey))
+			{
+				capture.ExcludedAssociations.Add($"{association.Type}: {endpointLabels[association.FromKey]} to {endpointLabels[association.ToKey]}");
+				continue;
+			}
 			if (association.Type == "Unsupported") throw new InvalidOperationException("The selection contains a junction-edge object association that the template config cannot fully represent. Capture a supported subset.");
 			capture.Associations.Add(association);
 		}
-		if (external > 0) capture.Notes.Add($"{external} associations to features outside the capture were excluded.");
 		if (!includeAssociations) capture.Notes.Add("Associations were not captured.");
 		else if (capture.Associations.Count == 0) capture.Notes.Add("No internal Utility Network associations were found; geometric coincidence is not an association record.");
 		if (!ReferenceEquals(view, MapView.Active)) throw new InvalidOperationException("The active map changed during capture. Capture the selection again.");
@@ -82,6 +86,8 @@ internal static class TemplateSelectionCaptureService
 				using Table toTable = network.GetTable(to.NetworkSource);
 				string fromKey = Key(fromTable, from.GlobalID, from.ObjectID);
 				string toKey = Key(toTable, to.GlobalID, to.ObjectID);
+				endpointLabels.TryAdd(fromKey, $"{fromTable.GetName()} (OID {from.ObjectID})");
+				endpointLabels.TryAdd(toKey, $"{toTable.GetName()} (OID {to.ObjectID})");
 				string type = association.Type switch
 				{
 					AssociationType.Containment => "Containment",

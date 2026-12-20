@@ -408,7 +408,10 @@ internal class EditorDockpaneViewModel : DockPane
 				return;
 			}
 			long targetCheck = PlacementTiming.Start();
-			string blocked = await CommonFunctions.CheckPlacementTargetsAsync(selectedTemplate);
+			var check = CommonFunctions.CheckPlacementTargetsAsync(selectedTemplate);
+			if (await Task.WhenAny(check, Task.Delay(250)) != check && !IsStaleActivation(activationVersion))
+				SetPlacementStatus("Checking editable targets for " + selectedTemplate.CardTitle + "…");
+			string blocked = await check;
 			PlacementTiming.Record("Activation: check editable targets", targetCheck);
 			if (IsStaleActivation(activationVersion))
 				return;
@@ -435,17 +438,19 @@ internal class EditorDockpaneViewModel : DockPane
 				if (!flag2 && !IsStaleActivation(activationVersion))
 				{
 					long recentUpdate = PlacementTiming.Start();
-					AddinConfiguration.RecordRecentTemplate(selectedTemplate.UniqueKey);
-					RefreshFavouriteAndRecentLists(refreshVisibleTemplates: false);
-					PlacementTiming.Record("Activation: update recent templates", recentUpdate);
 					ToolReactivationService.ActivateTool(toolId);
+					SetPlacementStatus("Selected: " + selectedTemplate.CardTitle + ". Start placement in the map.");
+					if (AddinConfiguration.RecordRecentTemplate(selectedTemplate.UniqueKey))
+						RefreshFavouriteAndRecentLists(refreshVisibleTemplates: false);
+					PlacementTiming.Record("Activation: update recent templates", recentUpdate);
 				}
 			}
 		}
 		catch (Exception ex)
 		{
-			Exception ex2 = ex;
-			DialogService.Show(ex2.Message, "Template Editor");
+			if (IsStaleActivation(activationVersion)) return;
+			SetPlacementStatus("Placement unavailable. " + ex.Message);
+			DialogService.Show(ex.Message, "Template Editor");
 		}
 	}
 
@@ -1408,15 +1413,6 @@ internal class EditorDockpaneViewModel : DockPane
 			}
 			FilterTemplates();
 		}
-	}
-
-	internal static IReadOnlyList<DisplayTemplate> GetPlacementTestTemplates()
-	{
-		if (FrameworkApplication.DockPaneManager.Find("TemplateEditor_EditorDockpaneV2") is EditorDockpaneViewModel pane)
-		{
-			return pane.ApplySort((pane._allTemplates ?? new List<DisplayTemplate>()).Where(item => item.CanPlace)).ToList();
-		}
-		return Array.Empty<DisplayTemplate>();
 	}
 
 	private IEnumerable<DisplayTemplate> ApplySort(IEnumerable<DisplayTemplate> templates)

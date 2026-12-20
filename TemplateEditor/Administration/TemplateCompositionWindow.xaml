@@ -193,6 +193,11 @@
               <ComboBox x:Name="GeometryMode" ItemsSource="{Binding GeometryModes}" SelectedItem="{Binding GeometryMode}" MaxWidth="260" HorizontalAlignment="Left" MinWidth="200" VerticalContentAlignment="Center" AutomationProperties.Name="Fixed geometry or free draw"/>
               <TextBlock Text="{Binding GeometryModeHint}" TextWrapping="Wrap" Margin="0,6,0,12"/>
               <Button Content="_Capture Map Selection" Click="CaptureSelection" Style="{StaticResource EditorButton}" HorizontalAlignment="Left" Padding="10,5" Margin="0,0,0,12"/>
+              <StackPanel Visibility="{Binding HasCaptureReview, Converter={StaticResource BoolVisibility}}" Margin="0,0,0,12">
+                <Label Content="Capture review" Padding="0,0,0,4"/>
+                <TextBox Text="{Binding CaptureReview, Mode=OneWay}" TextWrapping="Wrap" IsReadOnly="True" MaxHeight="165"
+                         VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Selected parts, contained parts and excluded associations"/>
+              </StackPanel>
               <CheckBox Content="Include Utility Network associations" IsChecked="{Binding IncludeAssociations}" Margin="0,0,0,8"/>
               <CheckBox Content="Include contained features and records" IsChecked="{Binding IncludeContained}" IsEnabled="{Binding IncludeAssociations}" Margin="0,0,0,10"/>
               <TextBlock Text="Initial capture fields come from Template Settings / Administration. Use Add in Default Attributes to include other fields after capture." TextWrapping="Wrap" Margin="0,0,0,10"/>

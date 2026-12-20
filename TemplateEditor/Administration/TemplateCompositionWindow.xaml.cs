@@ -270,9 +270,9 @@ internal sealed partial class TemplateCompositionWindow : ProWindow
 			var capture = await TemplateSelectionCaptureService.CaptureAsync(_draft.CaptureFieldNames, _draft.IncludeAssociations, _draft.IncludeAssociations && _draft.IncludeContained, _captureCancellation.Token, _draft.IsFreeDraw);
 			_draft.ReplaceCapture(capture);
 			_draft.SchemaStatus = await TemplateAttributeSchemaService.LoadAsync(_draft.Parts);
-			DetailsTabs.SelectedItem = DefaultsTab;
+			DetailsTabs.SelectedItem = CaptureTab;
 			Reflow();
-			ValidationMessage.Text = "Selection captured. Review the layout and attributes, then Save Template.";
+			ValidationMessage.Text = "Selection captured. Review the captured parts and associations before saving.";
 		}
 		catch (OperationCanceledException) { ValidationMessage.Text = "Capture cancelled. Previous edits were retained."; }
 		catch (Exception exception) { ValidationMessage.Text = exception.Message; LogService.LogException("Template capture failed.", exception); }

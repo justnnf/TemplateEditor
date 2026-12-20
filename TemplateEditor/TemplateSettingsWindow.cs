@@ -380,9 +380,11 @@ internal sealed class TemplateSettingsWindow : ArcGIS.Desktop.Framework.Controls
 #if TEMPLATE_ADMINISTRATION
 		tabs.Items.Add(new TabItem { Header = "Working Library", Content = new Administration.WorkingLibrarySettingsControl(Settings) });
 		tabs.Items.Add(new TabItem { Header = "Administration", Content = new Administration.TemplateCaptureSettingsControl(Settings) });
-#endif
+		tabs.Items.Add(new TabItem { Header = "Placement Test", Content = new PlacementTestView() });
+#else
 		if (PlacementTestOptionsPage.IsPlacementTestEnabled)
 			tabs.Items.Add(new TabItem { Header = "Placement Test", Content = new PlacementTestView() });
+#endif
 		tabs.SelectedItem = showAttributeOverrides ? attributeOverrides : tabs.Items[0];
 		return tabs;
 	}

@@ -23,6 +23,8 @@ internal class SketchPolygonTool : PreviewSketchTool
 
 	protected override async Task<bool> OnSketchCompleteAsync(Geometry geometry)
 	{
+		var placementView = MapView.Active;
+		var template = AddinConfiguration.SelectedTemplate;
 		// Preview rotation may have supplied an anchor different from the final
 		// sketch geometry; use it when present so preview and placement agree.
 		await RefreshPlacementRotationAsync();
@@ -33,6 +35,11 @@ internal class SketchPolygonTool : PreviewSketchTool
 		{
 			placementSucceeded = await CommonFunctions.CreateFeatures(placementGeometry, base.RotationDegrees);
 		});
+		if (!placementSucceeded && await RestoreFailedSketchAsync(geometry, placementView, template))
+		{
+			ResetAfterPlacement(true);
+			return false;
+		}
 		bool returnToSelect = EditorDockpaneViewModel.ShouldReturnToSelectAfterPlacement(placementSucceeded);
 		if (returnToSelect)
 		{

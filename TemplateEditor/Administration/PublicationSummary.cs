@@ -40,6 +40,16 @@ internal sealed record PublicationSummary(IReadOnlyList<PublicationTemplateChang
 
 internal static class PublicationSummaries
 {
+    internal static IReadOnlyList<PlacementTestCase> ChangedPlacementTests(TemplateConfigDocument baseline, TemplateConfigDocument working)
+    {
+        var summary = Compare(new WorkingSnapshot(baseline.GetUtf8()), baseline.WorkingState.EntryIds,
+            new WorkingSnapshot(working.GetUtf8()), working.WorkingState.EntryIds, new HashSet<string>(), new HashSet<string>());
+        var changes = summary.Items.Where(item => item.Action is "Added" or "Updated").ToLookup(item => item.Kind);
+        return PlacementTestCase.FromConfig(working.ReadConfig()).Where(test =>
+            changes[test.Group == null ? "Simple" : "Group"].Any(item => string.Equals(item.Name, test.Name, StringComparison.OrdinalIgnoreCase)))
+            .ToArray();
+    }
+
     private sealed record Entry(string Id, string Kind, JsonNode Value, bool Part, IReadOnlyList<(string Id, JsonNode Value)> Dependencies);
     private static string Text(JsonNode value, string field) => value is JsonObject obj ? obj[field]?.ToString() ?? "" : "";
     private static Dictionary<string, Entry> Entries(WorkingSnapshot snapshot, Dictionary<string, List<string>> ids)

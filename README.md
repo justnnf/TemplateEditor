@@ -43,7 +43,9 @@ Configured layouts display a map preview. Hold **R** and move the mouse to rotat
 
 **Line Split** can split eligible lines beneath placed points or line endpoints. Settings control target groups, search distance, interior-only splitting and handling of single candidates.
 
-Optional placement timing records how long template activation, preview preparation, association searches, hints, and target prompts take in ArcGIS Pro. See [Placement timing](docs/development.md#placement-timing) for setup and what each measurement covers.
+When a group shares a target layer or table across parts, activation checks that target once. Reopening the most recent template also skips a redundant settings write. A brief status message appears if target checks take longer than expected. Optional placement timing measures activation, previews, target prompts, edit creation, and association processing. See [Placement timing](docs/development.md#placement-timing) for setup.
+
+When line or polygon placement fails before creating edits, the add-in tries to restore the sketch and preserves pending placement overrides so you can correct the issue and try again. If features or rows were created and a configured association can be retried, **Retry failed associations** uses the existing rows.
 
 ### Attributes and associations
 
@@ -64,6 +66,7 @@ Administration adds an **Admin** badge and library status to the existing librar
 ### Create and edit templates
 
 - Choose **Create Template from Selection** after preparing map features, attributes and associations.
+- After a capture, open **Capture Selection** to review the features and records that came from the map selection or from containment, along with the captured links and links excluded because an endpoint was outside the capture.
 - In **Template Settings > Administration**, search the active map's eligible fields by name or alias. Choose a field from the dropdown and click **Add**. Select one or more saved fields and click **Remove**, then save your settings. **Add**, **Remove**, and **Refresh Map Fields** use ArcGIS Pro icons.
 - Load Break Ampacity (`LOAD_BREAK_AMPACITY`) is included in the built-in capture defaults when available. Existing settings that still use the previous built-in list pick up the new field automatically. If you use a customized list, you can add it from the dropdown. Asset Group and Asset Type are captured automatically when available.
 - Selection capture uses standard Utility Network layer names such as `ElectricDevice`. If an existing template has a numbered layer name such as `L0ElectricDevice`, open **Edit Template > Default Attributes > Fix layer names**. Review the corrected target and generated names before saving.
@@ -127,10 +130,11 @@ If you already have a shared checkout, choose **Convert checkout to draft** and 
 ## Review and publish
 
 1. Open **Library Health** to inspect structure and active-map compatibility. Filter findings by severity or comparison with the last published release. Checks without coverage are identified explicitly.
-2. Use **Export JSON Preview** to inspect backwards-compatible output. If the preview file exists, confirm before replacing it. Choose a separate file from the production JSON.
-3. Open **Library History and Publishing** and choose **Publish current working copy**. Enter a release name and edit the suggested notes as needed. The notes summarize the changes being reviewed.
-4. Review the template summary and full field details, including additions, changes, retirements, restores and shared-part impacts.
-5. Resolve blocking validation errors, acknowledge the review and explicitly publish.
+2. To exercise changed placements, open **Template Settings > Placement Test** in a projected test map and choose its disposable file geodatabase. The default scope covers templates added or updated since the recorded production release, including groups with changed shared parts. The report identifies the working revision and tallies the features, table rows, and configured associations created. Save the report for review and discard the test edits in ArcGIS Pro when finished.
+3. Use **Export JSON Preview** to inspect backwards-compatible output. If the preview file exists, confirm before replacing it. Choose a separate file from the production JSON.
+4. Open **Library History and Publishing** and choose **Publish current working copy**. Enter a release name and edit the suggested notes as needed. The notes summarize the changes being reviewed.
+5. Review the template summary and full field details, including additions, changes, retirements, restores and shared-part impacts.
+6. Resolve blocking validation errors, acknowledge the review and explicitly publish.
 
 Only explicit publication writes production JSON. Checkout and check-in do not publish. With a portable library, check in after publication to share release history.
 

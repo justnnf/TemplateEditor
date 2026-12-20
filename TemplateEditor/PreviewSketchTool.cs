@@ -64,6 +64,23 @@ internal abstract class PreviewSketchTool : MapTool
 		_activePreviewTool?.ResetPreviewState(clearRotation: true);
 	}
 
+	protected async Task<bool> RestoreFailedSketchAsync(Geometry sketch, MapView view, DisplayTemplate template)
+	{
+		if (sketch == null || !ReferenceEquals(this, _activePreviewTool) ||
+			!ReferenceEquals(view, MapView.Active) || !ReferenceEquals(template, AddinConfiguration.SelectedTemplate)) return false;
+		try
+		{
+			await SetCurrentSketchAsync(sketch);
+			EditorDockpaneViewModel.SetPlacementStatus("Sketch retained. Correct the placement issue, then finish the sketch again.");
+			return true;
+		}
+		catch (Exception exception)
+		{
+			LogService.LogException("Could not restore the placement sketch.", exception);
+			return false;
+		}
+	}
+
 	protected override void OnToolMouseMove(MapViewMouseEventArgs args)
 	{
 		if (_resetRotationOnNextMouseMove)

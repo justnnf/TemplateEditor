@@ -40,6 +40,33 @@ public sealed class SqliteWorkingLibraryTests
     }
 
     [Fact]
+    public void ChangedPlacementTestsIncludeGroupsThatUseAnUpdatedPartAndExcludeRemovedTemplates()
+    {
+        using var files = new Files();
+        var repo = files.Import();
+        var working = repo.ReadDocument();
+        working.SetValue("/SimpleTemplates/0/DefaultFieldValues/n", 42);
+        working = TemplateLibraryMaintenance.Delete(working, new DisplayTemplate { Name = "Standalone" }).Proposed;
+        working.AppendGroup(new[] { new SimpleTemplate { Name = "New part", GroupLayer = "ElectricDevice" } },
+            new GroupTemplate { Name = "New group", SimpleTemplates = new() { new() { Name = "New part", FeatureId = 1 } } });
+
+        var tests = PublicationSummaries.ChangedPlacementTests(repo.ReadPublishedBaseline(), working);
+        Assert.Equal(new[] { "G", "H", "New group" }, tests.Select(test => test.Name));
+        var shared = tests[1].Targets.Single();
+        Assert.Equal(42, ((JsonElement)shared.DefaultFieldValues["n"]).GetInt32());
+        Assert.Equal(SourceBytes(), File.ReadAllBytes(files.Source));
+    }
+
+    [Fact]
+    public void PlacementTestWorkspaceRejectsSimilarSiblingPaths()
+    {
+        string gdb = Path.Combine(Path.GetTempPath(), "PlacementTest.gdb");
+        Assert.True(PlacementTestCase.IsInWorkspace(Path.Combine(gdb, "Electric", "Device"), gdb));
+        Assert.False(PlacementTestCase.IsInWorkspace(Path.Combine(gdb + "-other", "Electric", "Device"), gdb));
+        Assert.False(PlacementTestCase.IsInWorkspace(Path.Combine(gdb, "..", "Production.gdb", "Device"), gdb));
+    }
+
+    [Fact]
     public void PreviewCanReplaceAnApprovedExportAndProtectsBothProductionPaths()
     {
         using var files = new Files();

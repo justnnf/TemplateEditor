@@ -358,13 +358,18 @@ internal static class PlacementAttributeOverrideService
 			_placementWarnings = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 			_attemptPlacementValues.Value = string.Equals(_pendingPlacementTemplateKey, template.UniqueKey, StringComparison.OrdinalIgnoreCase)
 				? _pendingPlacementValuesByPart : null;
-			if (_attemptPlacementValues.Value != null && AddinConfiguration.Settings?.EnableContinuousPlacementMode != true)
-				ClearPendingPlacementOverridesCore();
 		}
 	}
 
-	public static void EndPlacementAttempt()
+	public static void EndPlacementAttempt(bool committed)
 	{
+		lock (_syncRoot)
+		{
+			if (committed && _attemptPlacementValues.Value != null &&
+				ReferenceEquals(_attemptPlacementValues.Value, _pendingPlacementValuesByPart) &&
+				AddinConfiguration.Settings?.EnableContinuousPlacementMode != true)
+				ClearPendingPlacementOverridesCore();
+		}
 		_attemptPlacementValues.Value = null;
 		ConsumePlacementWarnings();
 	}

@@ -8,6 +8,24 @@ namespace TemplateEditor.Tests;
 
 public sealed class TemplateCompositionTests
 {
+    [Fact]
+    public void CaptureReviewDistinguishesSelectedContainedAndExcludedItems()
+    {
+        var capture = new TemplateCapture();
+        capture.Parts.Add(new CapturedTemplatePart { Key = "cubicle", TemplatePartName = "Cubicle" });
+        capture.Parts.Add(new CapturedTemplatePart { Key = "switch", TemplatePartName = "Switch" });
+        capture.SelectedPartKeys.Add("cubicle");
+        capture.Associations.Add(new CapturedTemplateAssociation("Containment", "cubicle", "switch", 0, 0));
+        capture.ExcludedAssociations.Add("Connectivity: Switch to existing connector");
+
+        string report = capture.ReviewText();
+        Assert.Contains("1 selected, 1 added through containment, 1 internal association", report);
+        Assert.Contains("Selected: Cubicle", report);
+        Assert.Contains("Contained: Switch", report);
+        Assert.Contains("Containment: Cubicle to Switch", report);
+        Assert.Contains("Excluded (endpoint outside capture): Connectivity: Switch to existing connector", report);
+    }
+
     [Theory]
     [InlineData("{\"COMPATIBLE_UNIT\":\"H5850620\"}", "H5850620")]
     [InlineData("{\"FRAMING_NUMBER\":13703}", "SS13703")]

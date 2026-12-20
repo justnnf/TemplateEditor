@@ -235,20 +235,24 @@ internal static class AddinConfiguration
 		return !flag;
 	}
 
-	public static void RecordRecentTemplate(string key)
+	public static bool RecordRecentTemplate(string key)
 	{
 		if (!string.IsNullOrWhiteSpace(key) && Settings != null)
 		{
 			Settings.RecentTemplateKeys ??= new List<string>();
+			int num = Math.Max(1, Settings.MaxRecentTemplates);
+			if (Settings.RecentTemplateKeys.Count <= num &&
+				string.Equals(Settings.RecentTemplateKeys.FirstOrDefault(), key, StringComparison.OrdinalIgnoreCase)) return false;
 			Settings.RecentTemplateKeys.RemoveAll((string k) => string.Equals(k, key, StringComparison.OrdinalIgnoreCase));
 			Settings.RecentTemplateKeys.Insert(0, key);
-			int num = Math.Max(1, Settings.MaxRecentTemplates);
 			if (Settings.RecentTemplateKeys.Count > num)
 			{
 				Settings.RecentTemplateKeys.RemoveRange(num, Settings.RecentTemplateKeys.Count - num);
 			}
 			SaveUserSettings();
+			return true;
 		}
+		return false;
 	}
 
 	public static void RemoveRecentTemplate(string key)

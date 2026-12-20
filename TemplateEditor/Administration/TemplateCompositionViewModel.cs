@@ -219,7 +219,20 @@ internal sealed class TemplateCapture
 	public List<CapturedTemplatePart> Parts { get; } = new();
 	public List<CapturedTemplateAssociation> Associations { get; } = new();
 	public List<string> Notes { get; } = new();
+	public HashSet<string> SelectedPartKeys { get; } = new(StringComparer.Ordinal);
+	public List<string> ExcludedAssociations { get; } = new();
 	public string Units { get; set; }
+
+	public string ReviewText()
+	{
+		if (Parts.Count == 0) return "";
+		var labels = Parts.ToDictionary(part => part.Key, part => part.Label);
+		var lines = new List<string> { $"{SelectedPartKeys.Count} selected, {Parts.Count - SelectedPartKeys.Count} added through containment, {Associations.Count} internal {(Associations.Count == 1 ? "association" : "associations")}." };
+		lines.AddRange(Parts.Select(part => (SelectedPartKeys.Contains(part.Key) ? "Selected: " : "Contained: ") + part.Label));
+		lines.AddRange(Associations.Select(link => $"{link.Type}: {labels[link.FromKey]} to {labels[link.ToKey]}"));
+		lines.AddRange(ExcludedAssociations.Select(link => "Excluded (endpoint outside capture): " + link));
+		return string.Join(Environment.NewLine, lines.Concat(Notes));
+	}
 }
 
 internal sealed class TemplateCompositionViewModel : INotifyPropertyChanged
@@ -348,6 +361,8 @@ internal sealed class TemplateCompositionViewModel : INotifyPropertyChanged
 		UseLineStart && _origin.GeometryKind == "Line" ? _origin.Coordinates[0] : _origin.Anchor;
 	public string OriginLabel => IsFreeDraw ? "Part 1 drives the placement sketch" : !IsLayoutEditable ? "Sketch-driven geometry is preserved" : _origin == null ? "Capture features to choose an origin" : "Part 1 · " + _origin.Label;
 	public string CaptureNotes => (IsFreeDraw ? "Free draw: the preview shows source examples only. Captured coordinates are not stored. " : IsEditing ? "Original geometry precision is retained. " : $"Offsets use {_capture.Units}. X/Y only; Z and M are excluded. ") + string.Join(" ", _capture.Notes);
+	public string CaptureReview { get; private set; }
+	public bool HasCaptureReview => !string.IsNullOrEmpty(CaptureReview);
 	public string AssociationSummary => $"{Parts.Count} parts · {_capture.Associations.Count(item => Parts.Any(part => part.Key == item.FromKey) && Parts.Any(part => part.Key == item.ToKey))} internal associations";
 	public string AssociationDetails => string.Join(Environment.NewLine, _capture.Associations
 		.Where(item => Parts.Any(part => part.Key == item.FromKey) && Parts.Any(part => part.Key == item.ToKey))
@@ -374,6 +389,9 @@ internal sealed class TemplateCompositionViewModel : INotifyPropertyChanged
 	public void ReplaceCapture(TemplateCapture capture)
 	{
 		_capture = capture;
+		CaptureReview = capture.ReviewText();
+		Changed(nameof(CaptureReview));
+		Changed(nameof(HasCaptureReview));
 		Parts.Clear();
 		foreach (var part in capture.Parts) { Parts.Add(part); ObservePart(part); }
 		MatchPartStatus();

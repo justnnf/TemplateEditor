@@ -9,8 +9,16 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
         <TextBlock TextWrapping="Wrap"
-                   Text="Creates unsaved edits for every template in All. Center a projected development map on the desired starting point before running." />
+                   Text="Open a projected test map and choose its disposable file geodatabase. Test edits stay unsaved. Discard them in ArcGIS Pro when finished." />
         <StackPanel Grid.Row="1" Margin="0,8">
+            <DockPanel Margin="0,0,0,6">
+                <Button DockPanel.Dock="Right" Content="_Browse…" Click="BrowseWorkspaceClicked" Margin="6,0,0,0"
+                        Style="{DynamicResource Esri_Button}" />
+                <Label DockPanel.Dock="Left" Content="Test _geodatabase" Target="{Binding ElementName=Workspace}" />
+                <TextBox x:Name="Workspace" VerticalContentAlignment="Center" AutomationProperties.Name="Disposable test geodatabase path" />
+            </DockPanel>
+            <CheckBox x:Name="ChangedOnly" Content="Test only templates changed since the recorded production release"
+                      IsChecked="True" Margin="0,0,0,6" />
             <WrapPanel>
                 <Label Content="_Grid spacing (m)" Target="{Binding ElementName=Spacing}" />
                 <TextBox x:Name="Spacing" Text="5" Width="60" Margin="0,0,12,0"
@@ -28,7 +36,11 @@
         </StackPanel>
         <TextBox x:Name="Report" Grid.Row="2" IsReadOnly="True" TextWrapping="Wrap"
                  VerticalScrollBarVisibility="Auto" MinHeight="88" AutomationProperties.Name="Placement test report" />
-        <Button x:Name="CopyButton" Grid.Row="3" Content="_Copy report" Click="CopyClicked" IsEnabled="False"
-                Margin="0,8,0,0" HorizontalAlignment="Left" Style="{DynamicResource Esri_Button}" />
+        <StackPanel Grid.Row="3" Orientation="Horizontal" Margin="0,8,0,0">
+            <Button x:Name="CopyButton" Content="_Copy report" Click="CopyClicked" IsEnabled="False"
+                    Style="{DynamicResource Esri_Button}" />
+            <Button Content="Save _report…" Click="SaveReportClicked" IsEnabled="{Binding ElementName=CopyButton, Path=IsEnabled}"
+                    Margin="8,0,0,0" Style="{DynamicResource Esri_Button}" />
+        </StackPanel>
     </Grid>
 </UserControl>

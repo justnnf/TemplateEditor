@@ -82,6 +82,8 @@ internal class SketchPolylineTool : PreviewSketchTool
 
 	protected override async Task<bool> OnSketchCompleteAsync(Geometry geometry)
 	{
+		var placementView = MapView.Active;
+		var template = AddinConfiguration.SelectedTemplate;
 		LineTerminalSelection terminals = null;
 		if (geometry is Polyline line && line.PointCount > 1 && LineTerminalPromptService.HasEligibleTemplate())
 		{
@@ -120,6 +122,11 @@ internal class SketchPolylineTool : PreviewSketchTool
 		{
 			placementSucceeded = await CommonFunctions.CreateFeatures(placementGeometry, base.RotationDegrees, lineTerminals: terminals);
 		});
+		if (!placementSucceeded && await RestoreFailedSketchAsync(geometry, placementView, template))
+		{
+			ResetAfterPlacement(true);
+			return false;
+		}
 		bool returnToSelect = EditorDockpaneViewModel.ShouldReturnToSelectAfterPlacement(placementSucceeded);
 		if (returnToSelect)
 		{

@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -54,6 +55,8 @@ internal static class CommonFunctions
 		public List<ExistingAssociationPair> CreatedPairs { get; } = new List<ExistingAssociationPair>();
 
 		public List<string> Failures { get; } = new List<string>();
+		public List<string> Unresolved { get; } = new();
+		public List<AssociationObject> Retryable { get; } = new();
 
 		public int CreatedCount => CreatedPairs.Count;
 
@@ -272,6 +275,9 @@ internal static class CommonFunctions
 			return false;
 		}
 		PlacementAttributeOverrideService.BeginPlacement(selectedTemplate);
+		bool committed = false;
+		MapView placementView = MapView.Active;
+		void MarkCommitted() => committed = true;
 		try
 		{
 			EditorDockpaneViewModel.SetPlacementStatus("Preparing " + selectedTemplate.DisplayName + ": checking the target version and placement options...");
@@ -285,7 +291,7 @@ internal static class CommonFunctions
 			var containedPlacement = TemplateCache.GetContainedPlacement(selectedTemplate);
 			if (selectedTemplate.IsGroupChild && containedPlacement == null)
 			{
-				return await CreateGroupChildFeature(selectedTemplate, sketchGeometry, rotationDegrees, splitPointOverride, lineTerminals);
+				return await CreateGroupChildFeature(selectedTemplate, sketchGeometry, rotationDegrees, splitPointOverride, lineTerminals, MarkCommitted, placementView);
 			}
 			bool isSimpleTemplate = containedPlacement == null &&
 				templates.SimpleTemplates.Any((SimpleTemplate n) => string.Equals(n.Name, templateName, StringComparison.OrdinalIgnoreCase));
@@ -297,18 +303,25 @@ internal static class CommonFunctions
 					return false;
 				}
 			}
+			long buildTiming = PlacementTiming.Start();
 			PlacementBuildResult placement = await BuildPlacementOperationAsync(containedPlacement == null ? templateName : selectedTemplate.ParentTemplateName,
 				sketchGeometry, isSimpleTemplate, PlacementOptions.Full, rotationDegrees, splitPointOverride, lineTerminals, containedPlacement: containedPlacement);
+			PlacementTiming.Record("Placement: build edits", buildTiming, placement.FeatureInfos.Count);
 			EditorDockpaneViewModel.SetPlacementStatus("Creating " + selectedTemplate.DisplayName + ": adding features, rows, and configured attributes...");
-			string errorMessage = await ExecutePlacementOperationAsync(placement.Operation, placement.UpdateSelection);
+			long createTiming = PlacementTiming.Start();
+			string errorMessage = await ExecutePlacementOperationAsync(placement.Operation, placement.UpdateSelection, placementView);
+			PlacementTiming.Record("Placement: execute feature and row edits", createTiming);
 			if (errorMessage == null)
 			{
+				MarkCommitted();
 				await PopulateFeatureInfoDetailsAsync(placement.FeatureInfos);
 				ConfiguredAssociationResult associationResult = ConfiguredAssociationResult.Empty;
 				if (placement.ApplyConfiguredAssociations)
 				{
 					EditorDockpaneViewModel.SetPlacementStatus("Associating " + selectedTemplate.DisplayName + ": creating " + placement.ConfiguredAssociations.Count + " configured association(s)...");
-					associationResult = await ExecuteConfiguredAssociationsAsync(placement);
+					long associationTiming = PlacementTiming.Start();
+					associationResult = await ExecuteConfiguredAssociationsAsync(placement, placementView);
+					PlacementTiming.Record("Placement: configured associations including review", associationTiming, associationResult.AttemptedCount);
 				}
 				EditorDockpaneViewModel.SetPlacementStatus("Finishing " + selectedTemplate.DisplayName + ": checking split and containment options...");
 				PlacementEnhancementResult enhancements = await FinalizePlacementAsync(placement.CreatedFeatures, applyPostPlacementEnhancements: true, associationResult.CreatedPairs);
@@ -318,24 +331,29 @@ internal static class CommonFunctions
 				return true;
 			}
 			EditorDockpaneViewModel.SetPlacementStatus("Placement failed. Choose a fallback option or cancel.");
-			return await TryPlaceWithFallbacksAsync(selectedTemplate, sketchGeometry, isSimpleTemplate, errorMessage, rotationDegrees, lineTerminals, containedPlacement);
+			return ReferenceEquals(placementView, MapView.Active) &&
+				await TryPlaceWithFallbacksAsync(selectedTemplate, sketchGeometry, isSimpleTemplate, errorMessage, rotationDegrees, lineTerminals, containedPlacement, MarkCommitted, placementView);
 		}
-		catch (OperationCanceledException)
+		catch (OperationCanceledException) when (!committed)
 		{
 			EditorDockpaneViewModel.SetPlacementStatus("Ready. Please select a template to place.");
 			return false;
 		}
 		catch (Exception ex2)
 		{
-			Exception ex3 = ex2;
+			LogService.LogException("CreateFeatures failed.", ex2);
+			if (committed)
+			{
+				EditorDockpaneViewModel.PostPlacementSummary("Features or rows were created.", "A follow-up action did not finish. Review the edits before placing again.\n\n" + ex2.Message, warning: true);
+				return true;
+			}
 			EditorDockpaneViewModel.SetPlacementStatus("Placement failed. See message for details.");
-			LogService.LogException("CreateFeatures failed.", ex3);
-			DialogService.ShowError("Template placement failed.\n\n" + ex3.Message + "\n\nDetails were written to the Template Editor log.", "Template Editor");
+			DialogService.ShowError("Template placement failed. Correct the issue before trying again.\n\n" + ex2.Message, "Template Editor");
 			return false;
 		}
 		finally
 		{
-			PlacementAttributeOverrideService.EndPlacementAttempt();
+			PlacementAttributeOverrideService.EndPlacementAttempt(committed);
 			EditorDockpaneViewModel.RefreshSettingsStatus();
 		}
 	}
@@ -368,7 +386,7 @@ internal static class CommonFunctions
 
 	private static IEnumerable<MapMember> GetPlacementTargetMapMembers(DisplayTemplate selectedTemplate)
 	{
-		foreach (SimpleTemplate template in GetPlacementTargetTemplates(selectedTemplate))
+		foreach (SimpleTemplate template in UniquePlacementTargets(GetPlacementTargetTemplates(selectedTemplate)))
 		{
 			MapMember mapMember = GetMapMemberForTemplate(template);
 			if (mapMember != null)
@@ -377,6 +395,11 @@ internal static class CommonFunctions
 			}
 		}
 	}
+
+	private static IEnumerable<SimpleTemplate> UniquePlacementTargets(IEnumerable<SimpleTemplate> templates) =>
+		templates.Where(template => template != null)
+			.GroupBy(template => template.GroupLayer ?? "", StringComparer.OrdinalIgnoreCase)
+			.SelectMany(group => group.DistinctBy(template => template.SubtypeLayer, StringComparer.OrdinalIgnoreCase));
 
 	private static IEnumerable<SimpleTemplate> GetPlacementTargetTemplates(DisplayTemplate selectedTemplate)
 	{
@@ -519,7 +542,7 @@ internal static class CommonFunctions
 		return string.Equals(text, "DEFAULT", StringComparison.OrdinalIgnoreCase) || string.Equals(text, "SDE.DEFAULT", StringComparison.OrdinalIgnoreCase) || text.EndsWith(".DEFAULT", StringComparison.OrdinalIgnoreCase);
 	}
 
-	private static async Task<bool> CreateGroupChildFeature(DisplayTemplate childTemplate, Geometry sketchGeometry, double rotationDegrees, MapPoint splitPointOverride = null, LineTerminalSelection lineTerminals = null)
+	private static async Task<bool> CreateGroupChildFeature(DisplayTemplate childTemplate, Geometry sketchGeometry, double rotationDegrees, MapPoint splitPointOverride, LineTerminalSelection lineTerminals, Action markCommitted, MapView expectedView)
 	{
 		GetLoadedTemplateConfigOrThrow();
 		SimpleTemplateReference childTemplateRef = TemplateCache.GetGroupChildReference(childTemplate);
@@ -552,13 +575,14 @@ internal static class CommonFunctions
 		{
 			TryTrackPlacedFeature(createdFeatures, template, featureGeometry, await CreateFeatureOrRowFromSimpleTemplate(template, featureGeometry, operation, includeDefaultAttributes: true, rotationDegrees, childTemplate.ParentTemplateName, childTemplate.FeatureId, lineTerminals), IsPlacementEnhancementCandidate(childTemplateRef), splitPointOverride);
 		}
-		string errorMessage = await ExecutePlacementOperationAsync(operation, updateSelection);
+		string errorMessage = await ExecutePlacementOperationAsync(operation, updateSelection, expectedView);
 		if (errorMessage != null)
 		{
 			EditorDockpaneViewModel.SetPlacementStatus("Template part placement failed. See message for details.");
 			DialogService.ShowError("Template part placement failed.\n\n" + CleanErrorMessage(errorMessage), "Template Editor");
 			return false;
 		}
+		markCommitted();
 		EditorDockpaneViewModel.SetPlacementStatus("Finishing " + childTemplate.DisplayName + ": checking split and containment options...");
 		PlacementEnhancementResult enhancements = await FinalizePlacementAsync(createdFeatures, applyPostPlacementEnhancements: true);
 		enhancements.Include(inlineActions);
@@ -572,7 +596,7 @@ internal static class CommonFunctions
 		return true;
 	}
 
-	private static async Task<bool> TryPlaceWithFallbacksAsync(DisplayTemplate selectedTemplate, Geometry sketchGeometry, bool isSimpleTemplate, string originalErrorMessage, double rotationDegrees, LineTerminalSelection lineTerminals, ContainedTemplatePlacement containedPlacement)
+	private static async Task<bool> TryPlaceWithFallbacksAsync(DisplayTemplate selectedTemplate, Geometry sketchGeometry, bool isSimpleTemplate, string originalErrorMessage, double rotationDegrees, LineTerminalSelection lineTerminals, ContainedTemplatePlacement containedPlacement, Action markCommitted, MapView expectedView)
 	{
 		string templateName = selectedTemplate.Name;
 		string groupName = containedPlacement == null ? templateName : selectedTemplate.ParentTemplateName;
@@ -582,9 +606,10 @@ internal static class CommonFunctions
 		{
 			EditorDockpaneViewModel.SetPlacementStatus("Retrying " + templateName + ": placing without configured associations...");
 			PlacementBuildResult placementWithoutAssociations = await BuildPlacementOperationAsync(groupName, sketchGeometry, isSimpleTemplate, PlacementOptions.WithoutAssociations, rotationDegrees, lineTerminals: lineTerminals, containedPlacement: containedPlacement);
-			string associationFallbackError = await ExecutePlacementOperationAsync(placementWithoutAssociations.Operation);
+			string associationFallbackError = await ExecutePlacementOperationAsync(placementWithoutAssociations.Operation, expectedView: expectedView);
 			if (associationFallbackError == null)
 			{
+				markCommitted();
 				await PopulateFeatureInfoDetailsAsync(placementWithoutAssociations.FeatureInfos);
 				await FinalizePlacementAsync(placementWithoutAssociations.CreatedFeatures, applyPostPlacementEnhancements: false);
 				EditorDockpaneViewModel.PostPlacementSummary(BuildPlacementSummary(AddinConfiguration.SelectedTemplate?.CardTitle ?? templateName, AddinConfiguration.SelectedTemplate?.Description, placementWithoutAssociations, enhancements: placementWithoutAssociations.InlineActions), AppendPlacementWarnings("Placed without configured associations."), warning: true);
@@ -596,9 +621,10 @@ internal static class CommonFunctions
 		{
 			EditorDockpaneViewModel.SetPlacementStatus("Retrying " + templateName + ": placing with only subtype and required attributes...");
 			PlacementBuildResult minimalPlacement = await BuildPlacementOperationAsync(groupName, sketchGeometry, isSimpleTemplate, PlacementOptions.MinimalAttributes, rotationDegrees, lineTerminals: lineTerminals, containedPlacement: containedPlacement);
-			string minimalError = await ExecutePlacementOperationAsync(minimalPlacement.Operation);
+			string minimalError = await ExecutePlacementOperationAsync(minimalPlacement.Operation, expectedView: expectedView);
 			if (minimalError == null)
 			{
+				markCommitted();
 				await PopulateFeatureInfoDetailsAsync(minimalPlacement.FeatureInfos);
 				await FinalizePlacementAsync(minimalPlacement.CreatedFeatures, applyPostPlacementEnhancements: false);
 				EditorDockpaneViewModel.PostPlacementSummary(BuildPlacementSummary(AddinConfiguration.SelectedTemplate?.CardTitle ?? templateName, AddinConfiguration.SelectedTemplate?.Description, minimalPlacement, enhancements: minimalPlacement.InlineActions), AppendPlacementWarnings("Used only subtype and required attributes; no configured associations."), warning: true);
@@ -678,59 +704,66 @@ internal static class CommonFunctions
 		return string.IsNullOrWhiteSpace(details) ? text : (details + "\n" + text);
 	}
 
-	internal static async Task<PlacementTestResult> TestPlacementAsync(DisplayTemplate template, Func<GeometryType, Geometry> testSketch)
+	internal static async Task<PlacementTestResult> TestPlacementAsync(PlacementTestCase test, Func<GeometryType, Geometry> testSketch,
+		MapView testMap, string testWorkspace)
 	{
 		bool created = false;
-		string stage = "Target version";
+		string stage = "Test targets";
 		try
 		{
-			string blocked = await GetDefaultVersionPlacementBlockMessageAsync(template);
-			if (blocked != null)
-				return new PlacementTestResult(template.Name, "Failed", stage + ": " + blocked);
+			var targets = test.Targets.ToArray();
+			if (targets.Length == 0 || targets.Any(part => part == null))
+				throw new InvalidOperationException("One or more template parts cannot be resolved.");
 
 			stage = "Generate sketch";
-			bool isSimple = GetLoadedTemplateConfigOrThrow().SimpleTemplates.Any(item =>
-				string.Equals(item.Name, template.Name, StringComparison.OrdinalIgnoreCase));
-			var type = isSimple ? await GetTemplateGeometryTypeAsync(template) : GeometryTypeHelper.PointGeometryType;
+			bool isSimple = test.Group == null;
+			var root = test.Group?.SimpleTemplates.FirstOrDefault(part => part.FeatureId == 1);
+			var type = root?.SketchType != null ? GetConfiguredSketchGeometryType(root)
+				: HasConfiguredPlacementGeometry(test.Group) || HasConfiguredSimpleGeometry(test.Simple) ? GeometryTypeHelper.PointGeometryType
+				: await GetSimpleTemplateGeometryTypeAsync(isSimple ? test.Simple : test.Definitions.GetValueOrDefault(root));
 			var sketch = testSketch(type);
 			stage = "Build edits";
-			var placement = await BuildPlacementOperationAsync(template.Name, sketch, isSimple,
-				PlacementOptions.Full, 0, testSketch: testSketch);
+			var placement = await BuildPlacementOperationAsync(test.Name, sketch, isSimple,
+				PlacementOptions.Full, 0, testCase: test, testWorkspace: testWorkspace);
 			stage = "Create features and rows";
-			string error = await ExecutePlacementOperationAsync(placement.Operation);
+			string error = await ExecutePlacementOperationAsync(placement.Operation, expectedView: testMap,
+				verifyTargets: () => placement.FeatureInfos.ForEach(info => VerifyTestTarget(info.MapMember, testWorkspace)));
 			if (!placement.Operation.IsSucceeded)
-				return new PlacementTestResult(template.Name, "Failed", stage + ": " + CleanErrorMessage(error));
+				return new PlacementTestResult(test.Name, "Failed", stage + ": " + CleanErrorMessage(error));
 
 			created = true;
+			int features = targets.Count(IsFeatureLayerTemplate);
+			string counts = $"{features} features, {targets.Length - features} table rows.";
 			stage = "Configured associations";
 			if (placement.ApplyConfiguredAssociations && placement.ConfiguredAssociations.Count > 0)
 			{
+				if (!ReferenceEquals(testMap, MapView.Active)) throw new InvalidOperationException("The active test map changed.");
 				await PopulateFeatureInfoDetailsAsync(placement.FeatureInfos);
 				var result = new ConfiguredAssociationResult { AttemptedCount = placement.ConfiguredAssociations.Count };
-				await ExecuteConfiguredAssociationsWithDiagnosticsAsync(placement, result, showDialog: false);
+				await ExecuteConfiguredAssociationsWithDiagnosticsAsync(placement, result, testMap, testWorkspace: testWorkspace);
+				counts += $" {result.CreatedCount}/{result.AttemptedCount} configured associations created.";
 				if (result.HasFailures)
-					return new PlacementTestResult(template.Name, "Partially placed", stage + ": " + string.Join("\n", result.Failures));
+					return new PlacementTestResult(test.Name, "Partially placed", counts + "\n" + string.Join("\n", result.Failures));
 			}
-			return new PlacementTestResult(template.Name, "Placed", "");
+			return new PlacementTestResult(test.Name, "Placed", counts);
 		}
 		catch (Exception exception)
 		{
-			LogService.LogException($"Placement test failed for '{template.Name}' during {stage}.", exception);
-			return new PlacementTestResult(template.Name, created ? "Partially placed" : "Failed", stage + ": " + exception.Message);
+			LogService.LogException($"Placement test failed for '{test.Name}' during {stage}.", exception);
+			return new PlacementTestResult(test.Name, created ? "Partially placed" : "Failed", stage + ": " + exception.Message);
 		}
 	}
 
-	private static async Task<PlacementBuildResult> BuildPlacementOperationAsync(string templateName, Geometry sketchGeometry, bool isSimpleTemplate, PlacementOptions options, double rotationDegrees, MapPoint splitPointOverride = null, LineTerminalSelection lineTerminals = null, Func<GeometryType, Geometry> testSketch = null, ContainedTemplatePlacement containedPlacement = null)
+	private static async Task<PlacementBuildResult> BuildPlacementOperationAsync(string templateName, Geometry sketchGeometry, bool isSimpleTemplate, PlacementOptions options, double rotationDegrees, MapPoint splitPointOverride = null, LineTerminalSelection lineTerminals = null, ContainedTemplatePlacement containedPlacement = null, PlacementTestCase testCase = null, string testWorkspace = null)
 	{
 		// Build first, execute later. The returned feature info tokens are resolved
 		// after execution and then used to create utility-network associations.
-		TemplateConfig templates = GetLoadedTemplateConfigOrThrow();
 		EditOperation operation = new EditOperation
 		{
-			Name = testSketch != null ? "Test placement: " + templateName : options.OperationName,
+			Name = testCase != null ? "Test placement: " + templateName : options.OperationName,
 			ProgressMessage = "Placing template features...",
-			ShowProgressor = testSketch == null,
-			SelectNewFeatures = testSketch == null
+			ShowProgressor = testCase == null,
+			SelectNewFeatures = testCase == null
 		};
 		List<PlacedFeatureContext> createdFeatures = new List<PlacedFeatureContext>();
 		List<FeatureInfo> featureInfos = new List<FeatureInfo>();
@@ -739,18 +772,21 @@ internal static class CommonFunctions
 		Action updateSelection = null;
 		if (!isSimpleTemplate)
 		{
-			await BuildGroupPlacementOperationAsync(templateName, sketchGeometry, operation, createdFeatures, featureInfos, configuredAssociations, options, rotationDegrees, splitPointOverride, lineTerminals, testSketch, containedPlacement);
+			await BuildGroupPlacementOperationAsync(templateName, sketchGeometry, operation, createdFeatures, featureInfos, configuredAssociations, options, rotationDegrees, splitPointOverride, lineTerminals, containedPlacement, testCase, testWorkspace);
 		}
 		else
 		{
-			SimpleTemplate template = templates.SimpleTemplates.FirstOrDefault((SimpleTemplate n) => string.Equals(n.Name, templateName, StringComparison.OrdinalIgnoreCase));
+			SimpleTemplate template = testCase?.Simple ?? GetLoadedTemplateConfigOrThrow().SimpleTemplates.FirstOrDefault(n => string.Equals(n.Name, templateName, StringComparison.OrdinalIgnoreCase));
 			if (template == null)
 			{
 				throw new InvalidOperationException("Simple template '" + templateName + "' was not found.");
 			}
-			if (testSketch != null && !IsFeatureLayerTemplate(template))
+			if (testCase != null)
 			{
-				await CreateFeatureOrRowFromSimpleTemplate(template, sketchGeometry, operation, options.IncludeDefaultAttributes);
+				var info = new FeatureInfo { Template = template };
+				await CreateFeatureOrRowFromSimpleTemplate(template, sketchGeometry, operation, options.IncludeDefaultAttributes,
+					testWorkspace: testWorkspace, recordTarget: member => info.MapMember = member);
+				featureInfos.Add(info);
 			}
 			else if (IsStructureJunctionObjectTemplate(template))
 			{
@@ -777,10 +813,9 @@ internal static class CommonFunctions
 		};
 	}
 
-	private static async Task BuildGroupPlacementOperationAsync(string templateName, Geometry sketchGeometry, EditOperation operation, List<PlacedFeatureContext> createdFeatures, List<FeatureInfo> featureTokens, List<AssociationObject> configuredAssociations, PlacementOptions options, double rotationDegrees, MapPoint splitPointOverride, LineTerminalSelection lineTerminals, Func<GeometryType, Geometry> testSketch, ContainedTemplatePlacement containedPlacement)
+	private static async Task BuildGroupPlacementOperationAsync(string templateName, Geometry sketchGeometry, EditOperation operation, List<PlacedFeatureContext> createdFeatures, List<FeatureInfo> featureTokens, List<AssociationObject> configuredAssociations, PlacementOptions options, double rotationDegrees, MapPoint splitPointOverride, LineTerminalSelection lineTerminals, ContainedTemplatePlacement containedPlacement, PlacementTestCase testCase, string testWorkspace)
 	{
-		TemplateConfig templates = GetLoadedTemplateConfigOrThrow();
-		GroupTemplate groupTemplate = templates.GroupTemplates.FirstOrDefault((GroupTemplate n) => string.Equals(n.Name, templateName, StringComparison.OrdinalIgnoreCase));
+		GroupTemplate groupTemplate = testCase?.Group ?? GetLoadedTemplateConfigOrThrow().GroupTemplates.FirstOrDefault(n => string.Equals(n.Name, templateName, StringComparison.OrdinalIgnoreCase));
 		if (groupTemplate == null)
 		{
 			throw new InvalidOperationException("Group template '" + templateName + "' was not found.");
@@ -791,13 +826,14 @@ internal static class CommonFunctions
 		{
 			// FeatureId is the bridge between each generated row/feature and the
 			// association definitions in the group template JSON.
-			SimpleTemplate template = TemplateCache.GetSimpleTemplate(simpleTemplateRef);
+			SimpleTemplate template = testCase == null ? TemplateCache.GetSimpleTemplate(simpleTemplateRef) : testCase.Definitions.GetValueOrDefault(simpleTemplateRef);
 			if (template == null)
 			{
 				throw new InvalidOperationException($"Group template '{groupTemplate.Name}' references missing simple template '{simpleTemplateRef.Name}'.");
 			}
 			Geometry featureGeometry;
 			RowToken token;
+			var info = new FeatureInfo { FeatureId = simpleTemplateRef.FeatureId, Template = template, IsSpatialFeature = IsFeatureLayerTemplate(template) };
 			try
 			{
 				bool hasConfiguredGeometry = HasConfiguredPlacementGeometry(simpleTemplateRef);
@@ -806,25 +842,21 @@ internal static class CommonFunctions
 				else if (containedPlacement != null && branchAnchor != null && sketchGeometry is not MapPoint &&
 					simpleTemplateRef.FeatureId != anchorPartId && GeometryTypeHelper.IsPoint(await GetSimpleTemplateGeometryTypeAsync(template)))
 					featureGeometry = branchAnchor;
-				else if (testSketch != null && !hasConfiguredGeometry)
-					featureGeometry = testSketch(await GetSimpleTemplateGeometryTypeAsync(template));
 				else
 					featureGeometry = CreateGeometryForTemplate(simpleTemplateRef, sketchGeometry, rotationDegrees);
-				token = await CreateFeatureOrRowFromSimpleTemplate(template, featureGeometry, operation, options.IncludeDefaultAttributes, rotationDegrees, groupTemplate.Name, simpleTemplateRef.FeatureId, simpleTemplateRef.FeatureId == anchorPartId && ReferenceEquals(featureGeometry, sketchGeometry) ? lineTerminals : null);
+				token = await CreateFeatureOrRowFromSimpleTemplate(template, featureGeometry, operation, options.IncludeDefaultAttributes,
+					rotationDegrees, groupTemplate.Name, simpleTemplateRef.FeatureId,
+					simpleTemplateRef.FeatureId == anchorPartId && ReferenceEquals(featureGeometry, sketchGeometry) ? lineTerminals : null,
+					testWorkspace, member => info.MapMember = member);
 			}
-			catch (Exception exception) when (testSketch != null || containedPlacement != null)
+			catch (Exception exception) when (exception is not OperationCanceledException)
 			{
 				throw new InvalidOperationException($"Part {simpleTemplateRef.FeatureId} ({template.Name}): {exception.Message}", exception);
 			}
 			TryTrackPlacedFeature(createdFeatures, template, featureGeometry, token, IsPlacementEnhancementCandidate(simpleTemplateRef), splitPointOverride);
-			featureTokens.Add(new FeatureInfo
-			{
-				FeatureId = simpleTemplateRef.FeatureId,
-				Token = token,
-				Geometry = featureGeometry,
-				Template = template,
-				IsSpatialFeature = IsFeatureLayerTemplate(template)
-			});
+			info.Token = token;
+			info.Geometry = featureGeometry;
+			featureTokens.Add(info);
 		}
 		if (options.IncludeConfiguredAssociations)
 		{
@@ -832,10 +864,12 @@ internal static class CommonFunctions
 		}
 	}
 
-	private static Task<string> ExecutePlacementOperationAsync(EditOperation operation, Action updateSelection = null)
+	private static Task<string> ExecutePlacementOperationAsync(EditOperation operation, Action updateSelection = null, MapView expectedView = null, Action verifyTargets = null)
 	{
 		return QueuedTask.Run(() =>
 		{
+			if (expectedView != null && !ReferenceEquals(expectedView, MapView.Active)) return "The active map changed.";
+			verifyTargets?.Invoke();
 			if (!operation.Execute() || !operation.IsSucceeded)
 				return CleanErrorMessage(operation.ErrorMessage);
 
@@ -918,7 +952,6 @@ internal static class CommonFunctions
 		}
 		foreach (FeatureInfo featureInfo in featureInfos)
 		{
-			featureInfo.MapMember = GetMapMemberForTemplate(featureInfo.Template);
 			featureInfo.ObjectID = featureInfo.Token.ObjectID.GetValueOrDefault();
 		}
 		return Task.CompletedTask;
@@ -937,7 +970,7 @@ internal static class CommonFunctions
 		return (MapMember)(object)MapMemberLookupService.GetTableByName(template.SubtypeLayer, template.GroupLayer);
 	}
 
-	private static async Task<ConfiguredAssociationResult> ExecuteConfiguredAssociationsAsync(PlacementBuildResult placement)
+	private static async Task<ConfiguredAssociationResult> ExecuteConfiguredAssociationsAsync(PlacementBuildResult placement, MapView expectedView)
 	{
 		ConfiguredAssociationResult result = new ConfiguredAssociationResult
 		{
@@ -948,19 +981,36 @@ internal static class CommonFunctions
 			return result;
 		}
 		if (!string.Equals(AddinConfiguration.Settings?.ConfiguredAssociationPlacementMode, "Debug", StringComparison.OrdinalIgnoreCase))
+			await ExecuteConfiguredAssociationsFastAsync(placement, result, expectedView);
+		else
+			await ExecuteConfiguredAssociationsWithDiagnosticsAsync(placement, result, expectedView);
+		if (!result.HasFailures) return result;
+		string details = string.Join("\n", result.Failures.Take(8));
+		if (result.Retryable.Count == 0 || !ReferenceEquals(expectedView, MapView.Active))
 		{
-			await ExecuteConfiguredAssociationsFastAsync(placement, result);
+			DialogService.Show("Features and rows were created. Review these associations:\n\n" + details, "Association Failures");
 			return result;
 		}
-		await ExecuteConfiguredAssociationsWithDiagnosticsAsync(placement, result);
+		if (DialogService.Show("Features and rows were created. You can retry the failed associations on those same rows.\n\n" + details,
+			"Association Failures", new DialogButtonChoice("Retry failed associations", MessageBoxResult.Yes, isPrimary: true),
+			new DialogButtonChoice("Keep placed features", MessageBoxResult.No, isPrimary: false, isCancel: true)) != MessageBoxResult.Yes)
+			return result;
+		var retry = new ConfiguredAssociationResult { AttemptedCount = result.Retryable.Count };
+		await ExecuteConfiguredAssociationsWithDiagnosticsAsync(placement, retry, expectedView, result.Retryable);
+		result.CreatedPairs.AddRange(retry.CreatedPairs);
+		result.Failures.Clear();
+		result.Failures.AddRange(result.Unresolved);
+		result.Failures.AddRange(retry.Failures);
+		if (result.HasFailures && result.Failures.Count > 0)
+			DialogService.Show("Review the remaining associations on the placed features.\n\n" + string.Join("\n", result.Failures.Take(8)), "Association Retry");
 		return result;
 	}
 
-	private static async Task ExecuteConfiguredAssociationsFastAsync(PlacementBuildResult placement, ConfiguredAssociationResult result)
+	private static async Task ExecuteConfiguredAssociationsFastAsync(PlacementBuildResult placement, ConfiguredAssociationResult result, MapView expectedView)
 	{
 		// Fast mode batches valid associations into one edit operation. If the batch
 		// fails, Debug mode can isolate the individual association that failed.
-		List<ExistingAssociationPair> queuedPairs = new List<ExistingAssociationPair>();
+		var queued = new List<(AssociationObject Link, ExistingAssociationPair Pair)>();
 		Dictionary<int, FeatureInfo> featureInfoById = new Dictionary<int, FeatureInfo>(placement.FeatureInfos.Count);
 		foreach (FeatureInfo info in placement.FeatureInfos)
 		{
@@ -971,6 +1021,7 @@ internal static class CommonFunctions
 		}
 		string errorMessage = await QueuedTask.Run<string>((Func<string>)delegate
 		{
+			if (!ReferenceEquals(expectedView, MapView.Active)) return "The active map changed.";
 			EditOperation val = new EditOperation
 			{
 				Name = "Create template associations",
@@ -984,33 +1035,29 @@ internal static class CommonFunctions
 				if (!TryBuildConfiguredAssociationPair(configuredAssociation, value, value2, out var pair, out var failure))
 				{
 					result.Failures.Add(failure);
+					result.Unresolved.Add(failure);
 				}
 				else
 				{
 					AssociationDescription val2 = CreateAssociationDescription(configuredAssociation, value, value2);
 					val.Create(val2);
-					queuedPairs.Add(pair);
+					queued.Add((configuredAssociation, pair));
 				}
 			}
-			return val.IsEmpty ? null : ((val.Execute() && val.IsSucceeded) ? null : val.ErrorMessage);
+			return val.IsEmpty || (val.Execute() && val.IsSucceeded) ? null : CleanErrorMessage(val.ErrorMessage);
 		}, TaskCreationOptions.None);
 		if (errorMessage != null)
 		{
 			result.Failures.Add("Batch association operation: " + CleanErrorMessage(errorMessage));
+			result.Retryable.AddRange(queued.Select(item => item.Link));
 		}
 		else
 		{
-			result.CreatedPairs.AddRange(queuedPairs);
-		}
-		if (result.Failures.Count > 0)
-		{
-			string displayedFailures = string.Join("\n", result.Failures.Take(8));
-			string additionalFailureText = ((result.Failures.Count > 8) ? $"\n\n{result.Failures.Count - 8} more failures" : string.Empty);
-			DialogService.Show("Template placed. Some configured associations failed in Fast mode.\n\n" + displayedFailures + additionalFailureText + "\n\nUse Debug mode for details on each association.", "Association Failures");
+			result.CreatedPairs.AddRange(queued.Select(item => item.Pair));
 		}
 	}
 
-	private static async Task ExecuteConfiguredAssociationsWithDiagnosticsAsync(PlacementBuildResult placement, ConfiguredAssociationResult result, bool showDialog = true)
+	private static async Task ExecuteConfiguredAssociationsWithDiagnosticsAsync(PlacementBuildResult placement, ConfiguredAssociationResult result, MapView expectedView, IEnumerable<AssociationObject> associations = null, string testWorkspace = null)
 	{
 		// Debug mode runs associations one at a time so diagnostics can name the
 		// exact from/to FeatureId pair ArcGIS rejected.
@@ -1022,19 +1069,21 @@ internal static class CommonFunctions
 				featureInfoById[info.FeatureId] = info;
 			}
 		}
-		foreach (AssociationObject association in placement.ConfiguredAssociations)
+		foreach (AssociationObject association in associations ?? placement.ConfiguredAssociations)
 		{
 			featureInfoById.TryGetValue(association.FromFeatureId, out var fromInfo);
 			featureInfoById.TryGetValue(association.ToFeatureId, out var toInfo);
 			if (!TryBuildConfiguredAssociationPair(association, fromInfo, toInfo, out var pair, out var failure))
 			{
 				result.Failures.Add(failure);
+				result.Unresolved.Add(failure);
 				continue;
 			}
-			string errorMessage = await ExecuteSingleConfiguredAssociationAsync(association, fromInfo, toInfo, showDialog);
+			string errorMessage = await ExecuteSingleConfiguredAssociationAsync(association, fromInfo, toInfo, expectedView, testWorkspace);
 			if (errorMessage != null)
 			{
 				result.Failures.Add(FormatAssociationLabel(association, fromInfo, toInfo) + ": " + CleanErrorMessage(errorMessage));
+				result.Retryable.Add(association);
 			}
 			else
 			{
@@ -1045,18 +1094,18 @@ internal static class CommonFunctions
 			pair = null;
 			failure = null;
 		}
-		if (showDialog && result.Failures.Count > 0)
-		{
-			string displayedFailures = string.Join("\n", result.Failures.Take(8));
-			string additionalFailureText = ((result.Failures.Count > 8) ? $"\n\n{result.Failures.Count - 8} more failures" : string.Empty);
-			DialogService.Show($"Template placed. Configured associations failed: {result.Failures.Count}.\n\n{displayedFailures}{additionalFailureText}\n\nVerify the associations on the new features before continuing.", "Association Failures");
-		}
 	}
 
-	private static async Task<string> ExecuteSingleConfiguredAssociationAsync(AssociationObject association, FeatureInfo fromInfo, FeatureInfo toInfo, bool showProgress)
+	private static async Task<string> ExecuteSingleConfiguredAssociationAsync(AssociationObject association, FeatureInfo fromInfo, FeatureInfo toInfo, MapView expectedView, string testWorkspace)
 	{
 		return await QueuedTask.Run<string>((Func<string>)delegate
 		{
+			if (expectedView != null && !ReferenceEquals(expectedView, MapView.Active)) return "The active map changed.";
+			if (testWorkspace != null)
+			{
+				VerifyTestTarget(fromInfo.MapMember, testWorkspace);
+				VerifyTestTarget(toInfo.MapMember, testWorkspace);
+			}
 			AssociationDescription val = CreateAssociationDescription(association, fromInfo, toInfo);
 			if (val == null)
 			{
@@ -1066,7 +1115,7 @@ internal static class CommonFunctions
 			{
 				Name = "Create template association",
 				ProgressMessage = "Creating template association...",
-				ShowProgressor = showProgress
+				ShowProgressor = false
 			};
 			val2.Create(val);
 			return (val2.Execute() && val2.IsSucceeded) ? null : CleanErrorMessage(val2.ErrorMessage);
@@ -1904,7 +1953,7 @@ internal static class CommonFunctions
 		return new RowHandle(featureInfo.Token);
 	}
 
-	private static async Task<RowToken> CreateFeatureOrRowFromSimpleTemplate(SimpleTemplate template, Geometry geometry, EditOperation operation, bool includeDefaultAttributes, double rotationDegrees = 0.0, string parentTemplateName = null, int featureId = 0, LineTerminalSelection lineTerminals = null)
+	private static async Task<RowToken> CreateFeatureOrRowFromSimpleTemplate(SimpleTemplate template, Geometry geometry, EditOperation operation, bool includeDefaultAttributes, double rotationDegrees = 0.0, string parentTemplateName = null, int featureId = 0, LineTerminalSelection lineTerminals = null, string testWorkspace = null, Action<MapMember> recordTarget = null)
 	{
 		if (template == null)
 		{
@@ -1919,6 +1968,8 @@ internal static class CommonFunctions
 			{
 				throw new InvalidOperationException($"Layer '{template.GroupLayer}/{template.SubtypeLayer}' was not found for template '{template.Name}'.");
 			}
+			if (testWorkspace != null) await QueuedTask.Run(() => VerifyTestTarget(layer, testWorkspace));
+			recordTarget?.Invoke(layer);
 			token = await CreateFeature(layer, geometry, template, operation, includeDefaultAttributes, rotationDegrees, placementPartKey, lineTerminals);
 		}
 		else
@@ -1928,9 +1979,18 @@ internal static class CommonFunctions
 			{
 				throw new InvalidOperationException($"Table '{template.GroupLayer}/{template.SubtypeLayer}' was not found for template '{template.Name}'.");
 			}
+			if (testWorkspace != null) await QueuedTask.Run(() => VerifyTestTarget(table, testWorkspace));
+			recordTarget?.Invoke(table);
 			token = await CreateTableRow(table, template, operation, includeDefaultAttributes, placementPartKey);
 		}
 		return token;
+	}
+
+	private static void VerifyTestTarget(MapMember member, string testWorkspace)
+	{
+		Uri target = member?.GetPath();
+		if (target?.IsFile != true || !PlacementTestCase.IsInWorkspace(target.LocalPath, testWorkspace))
+			throw new InvalidOperationException($"'{member?.Name ?? "Unknown target"}' is outside the selected test geodatabase.");
 	}
 
 	private static async Task<RowToken> CreateFeature(FeatureLayer layer, Geometry geometry, SimpleTemplate template, EditOperation operation, bool includeDefaultAttributes, double rotationDegrees = 0.0, string placementPartKey = null, LineTerminalSelection lineTerminals = null)
@@ -2474,14 +2534,14 @@ internal static class CommonFunctions
 				return "The active map changed. Select the template again.";
 
 			var blocked = new List<string>();
-			foreach (SimpleTemplate part in templates)
+			foreach (SimpleTemplate part in UniquePlacementTargets(templates))
 			{
 				var member = GetMapMemberForTemplate(part);
 				if (member == null)
-					blocked.Add($"Missing target: {part.GroupLayer} / {part.SubtypeLayer}".TrimEnd(' ', '/'));
+					blocked.Add($"'{part.Name}' needs a map target for {($"{part.GroupLayer} / {part.SubtypeLayer}").TrimEnd(' ', '/')}.");
 				else if ((member is FeatureLayer layer && !layer.IsEditable) ||
 					(member is StandaloneTable table && !table.CanEditData()))
-					blocked.Add($"Target is read-only: {member.Name}");
+					blocked.Add($"'{part.Name}' needs an editable target. '{member.Name}' is read-only.");
 				else if (AddinConfiguration.Settings?.PreventDefaultVersionPlacement == true && IsDefaultVersionConnection(member))
 					blocked.Add($"Switch to a named version: {member.Name}");
 			}
